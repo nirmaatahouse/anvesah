@@ -1,0 +1,836 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── ENUMS ────────────────────────────────────────────────────────────────────
+
+enum TenantType {
+  CONSUMER
+  WHITE_LABEL
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+  ARCHIVED
+}
+
+enum SubscriptionPlan {
+  FREE
+  TRAVELER_PLUS
+  STARTER
+  GROWTH
+  BUSINESS
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  INACTIVE
+  PAST_DUE
+  CANCELLED
+  TRIALING
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  TENANT_ADMIN
+  TENANT_STAFF
+  USER
+}
+
+enum MembershipRole {
+  CUSTOMER
+  STAFF
+  ADMIN
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+  REMOVED
+}
+
+enum TripType {
+  TRIP
+  PACKAGE
+  TOUR
+}
+
+enum TripStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  SUSPENDED
+  COMPLETED
+}
+
+enum JoinRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  WITHDRAWN
+}
+
+enum TripMemberRole {
+  ORGANIZER
+  MEMBER
+  PENDING
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+  SUPPORT
+  AI
+}
+
+enum MessageType {
+  TEXT
+  SYSTEM
+  AI
+  IMAGE
+}
+
+enum NotificationType {
+  TRIP_MATCH
+  JOIN_REQUEST
+  REQUEST_ACCEPTED
+  REQUEST_REJECTED
+  NEW_MESSAGE
+  GROUP_MEMBER_JOINED
+  TRIP_APPROACHING
+  REVIEW_REQUEST
+  VERIFICATION_UPDATE
+  TENANT_INQUIRY
+  PACKAGE_UPDATE
+  AI_SUMMARY
+  SYSTEM
+}
+
+enum ReviewEntityType {
+  TRIP
+  USER
+  TENANT
+  PACKAGE
+}
+
+enum ReportReason {
+  SPAM
+  INAPPROPRIATE
+  FAKE_PROFILE
+  HARASSMENT
+  SCAM
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+enum VerificationType {
+  EMAIL
+  PHONE
+  IDENTITY
+  SOCIAL
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  EXPIRED
+}
+
+enum AIProvider {
+  OPENROUTER
+  OPENAI
+  ANTHROPIC
+}
+
+enum AIRequestStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AuditAction {
+  USER_CREATED
+  USER_SUSPENDED
+  USER_BANNED
+  USER_ROLE_CHANGED
+  TENANT_CREATED
+  TENANT_SUSPENDED
+  TENANT_ACTIVATED
+  TRIP_CREATED
+  TRIP_DELETED
+  TRIP_SUSPENDED
+  REVIEW_REMOVED
+  AI_CONFIG_CHANGED
+  SUBSCRIPTION_CHANGED
+  VERIFICATION_APPROVED
+  VERIFICATION_REJECTED
+  REPORT_RESOLVED
+  FEATURE_FLAG_CHANGED
+  ADMIN_ACTION
+}
+
+// ─── NEXTAUTH ─────────────────────────────────────────────────────────────────
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── USER ─────────────────────────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  username      String?   @unique
+  image         String?
+  passwordHash  String?
+
+  role UserRole @default(USER)
+
+  // Profile
+  bio           String?  @db.Text
+  location      String?
+  age           Int?
+  languages     String[]
+  travelStyles  String[]
+  interests     String[]
+  budgetMin     Int?
+  budgetMax     Int?
+  currency      String   @default("INR")
+  pacePreference String?
+  accommodationPreference String?
+  transportPreference String?
+
+  // Privacy
+  showAge      Boolean @default(true)
+  showLocation Boolean @default(true)
+  profilePublic Boolean @default(true)
+
+  // Stats (denormalized for performance)
+  tripsCompleted Int @default(0)
+  averageRating  Decimal? @db.Decimal(3, 2)
+  reviewCount    Int @default(0)
+
+  // Status
+  isActive    Boolean   @default(true)
+  isBanned    Boolean   @default(false)
+  bannedAt    DateTime?
+  bannedUntil DateTime?
+  banReason   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  memberships   UserTenantMembership[]
+  createdTrips  Trip[]            @relation("TripCreator")
+  tripMembers   TripMember[]
+  joinRequests  TripJoinRequest[]
+  conversationMemberships ConversationMember[]
+  sentMessages  Message[]
+  reviewsGiven  Review[]          @relation("ReviewAuthor")
+  reviewsReceived Review[]        @relation("ReviewTarget")
+  verifications Verification[]
+  reports       Report[]          @relation("ReportAuthor")
+  reportedBy    Report[]          @relation("ReportTarget")
+  notifications Notification[]
+  aiConversations AIConversation[]
+  subscriptions Subscription[]
+  auditLogs     AuditLog[]        @relation("AuditActor")
+
+  @@index([email])
+  @@index([username])
+  @@index([role])
+}
+
+// ─── TENANT ───────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id   String     @id @default(cuid())
+  name String
+  slug String     @unique
+  type TenantType @default(WHITE_LABEL)
+
+  status TenantStatus @default(PENDING)
+
+  // Branding
+  logoUrl        String?
+  faviconUrl     String?
+  primaryColor   String?
+  secondaryColor String?
+  fontFamily     String?
+
+  // Contact
+  contactEmail   String?
+  supportEmail   String?
+  websiteUrl     String?
+  customDomain   String?  @unique
+  footerText     String?
+  termsUrl       String?
+  privacyUrl     String?
+
+  // Company info
+  description    String?  @db.Text
+  address        String?
+  phone          String?
+
+  // Subscription
+  subscriptionPlan   SubscriptionPlan   @default(STARTER)
+  subscriptionStatus SubscriptionStatus @default(TRIALING)
+  trialEndsAt        DateTime?
+  subscriptionEndsAt DateTime?
+
+  // AI configuration
+  aiEnabled              Boolean @default(true)
+  aiAssistantEnabled     Boolean @default(true)
+  aiRecommendationsEnabled Boolean @default(true)
+  aiPackageComparisonEnabled Boolean @default(true)
+  aiReviewSummaryEnabled Boolean @default(true)
+  aiMonthlyTokenLimit    Int?
+  aiTokensUsedThisMonth  Int     @default(0)
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  memberships   UserTenantMembership[]
+  trips         Trip[]
+  conversations Conversation[]
+  reviews       Review[]
+  notifications Notification[]
+  aiConversations AIConversation[]
+  aiRequests    AIRequest[]
+  auditLogs     AuditLog[]
+  subscriptions Subscription[]
+  featureFlags  TenantFeatureFlag[]
+
+  @@index([slug])
+  @@index([customDomain])
+  @@index([status])
+}
+
+model UserTenantMembership {
+  id       String @id @default(cuid())
+  userId   String
+  tenantId String
+
+  role   MembershipRole   @default(CUSTOMER)
+  status MembershipStatus @default(ACTIVE)
+
+  joinedAt  DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  removedAt DateTime?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId])
+  @@index([userId])
+  @@index([tenantId])
+  @@index([role])
+}
+
+// ─── TRIPS / PACKAGES ─────────────────────────────────────────────────────────
+
+model Trip {
+  id       String    @id @default(cuid())
+  tenantId String?
+  type     TripType  @default(TRIP)
+  status   TripStatus @default(DRAFT)
+
+  title       String
+  slug        String
+  destination String
+  description String   @db.Text
+  coverImage  String?
+  images      String[]
+
+  startDate DateTime?
+  endDate   DateTime?
+  duration  Int?      // days
+
+  priceMin  Decimal? @db.Decimal(12, 2)
+  priceMax  Decimal? @db.Decimal(12, 2)
+  currency  String   @default("INR")
+
+  capacity           Int     @default(10)
+  currentParticipants Int    @default(0)
+  minGroupSize       Int     @default(1)
+  maxGroupSize       Int     @default(10)
+
+  // Preferences / filters
+  travelStyles     String[]
+  activities       String[]
+  accommodation    String[]
+  transportation   String[]
+  ageMin           Int?
+  ageMax           Int?
+  paceDescription  String?
+
+  // Itinerary (stored as JSON)
+  itinerary Json?
+
+  // Package includes/excludes (White-label)
+  includes String[]
+  excludes String[]
+
+  // Deterministic quality signals
+  averageRating Decimal? @db.Decimal(3, 2)
+  reviewCount   Int      @default(0)
+  viewCount     Int      @default(0)
+
+  // Join settings
+  requiresApproval Boolean @default(false)
+
+  // Boost
+  isFeatured    Boolean   @default(false)
+  featuredUntil DateTime?
+
+  // Who created (consumer: user; white-label: staff/admin)
+  createdById String
+  createdBy   User   @relation("TripCreator", fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  publishedAt DateTime?
+
+  // Relations
+  tenant       Tenant?          @relation(fields: [tenantId], references: [id])
+  members      TripMember[]
+  joinRequests TripJoinRequest[]
+  reviews      Review[]
+  messages     Message[]
+  notifications Notification[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId])
+  @@index([status])
+  @@index([destination])
+  @@index([startDate])
+  @@index([type])
+  @@index([isFeatured])
+}
+
+model TripMember {
+  id     String         @id @default(cuid())
+  tripId String
+  userId String
+  role   TripMemberRole @default(MEMBER)
+
+  joinedAt  DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, userId])
+  @@index([tripId])
+  @@index([userId])
+}
+
+model TripJoinRequest {
+  id     String            @id @default(cuid())
+  tripId String
+  userId String
+  status JoinRequestStatus @default(PENDING)
+
+  message    String?  @db.Text
+  reviewNote String?  @db.Text
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  resolvedAt DateTime?
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, userId])
+  @@index([tripId])
+  @@index([userId])
+  @@index([status])
+}
+
+// ─── MESSAGING ────────────────────────────────────────────────────────────────
+
+model Conversation {
+  id       String           @id @default(cuid())
+  tenantId String?
+  type     ConversationType @default(DIRECT)
+
+  title      String?
+  tripId     String?
+  isArchived Boolean @default(false)
+
+  lastMessageAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant  Tenant?              @relation(fields: [tenantId], references: [id])
+  members ConversationMember[]
+  messages Message[]
+
+  @@index([tenantId])
+  @@index([type])
+  @@index([lastMessageAt])
+}
+
+model ConversationMember {
+  id             String @id @default(cuid())
+  conversationId String
+  userId         String
+
+  joinedAt    DateTime  @default(now())
+  lastReadAt  DateTime?
+  isAdmin     Boolean   @default(false)
+  isMuted     Boolean   @default(false)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([conversationId])
+  @@index([userId])
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String
+  senderId       String
+  type           MessageType @default(TEXT)
+
+  content    String    @db.Text
+  tripId     String?   // optional trip context for AI messages
+  isDeleted  Boolean   @default(false)
+  deletedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id])
+  trip         Trip?        @relation(fields: [tripId], references: [id])
+
+  @@index([conversationId])
+  @@index([senderId])
+  @@index([createdAt])
+}
+
+// ─── REVIEWS ──────────────────────────────────────────────────────────────────
+
+model Review {
+  id         String          @id @default(cuid())
+  tenantId   String?
+  entityType ReviewEntityType
+  entityId   String
+
+  authorId   String
+  targetUserId String?
+
+  // Scores
+  overallRating   Decimal @db.Decimal(3, 2)
+  communicationRating Decimal? @db.Decimal(3, 2)
+  reliabilityRating   Decimal? @db.Decimal(3, 2)
+  respectRating       Decimal? @db.Decimal(3, 2)
+  planningRating      Decimal? @db.Decimal(3, 2)
+
+  content    String  @db.Text
+  isVerified Boolean @default(false)
+
+  // AI summary reference
+  aiSummary  String? @db.Text
+  aiSummaryAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant     Tenant? @relation(fields: [tenantId], references: [id])
+  author     User    @relation("ReviewAuthor", fields: [authorId], references: [id])
+  targetUser User?   @relation("ReviewTarget", fields: [targetUserId], references: [id])
+  trip       Trip?   @relation(fields: [entityId], references: [id], map: "Review_trip_fk")
+
+  @@index([tenantId])
+  @@index([entityType, entityId])
+  @@index([authorId])
+  @@index([targetUserId])
+}
+
+// ─── VERIFICATION ─────────────────────────────────────────────────────────────
+
+model Verification {
+  id     String             @id @default(cuid())
+  userId String
+  type   VerificationType
+  status VerificationStatus @default(PENDING)
+
+  data      Json?
+  verifiedAt DateTime?
+  expiresAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([type, status])
+}
+
+// ─── REPORTS ──────────────────────────────────────────────────────────────────
+
+model Report {
+  id           String       @id @default(cuid())
+  authorId     String
+  targetUserId String?
+  targetTripId String?
+  reason       ReportReason
+  status       ReportStatus @default(PENDING)
+
+  description    String   @db.Text
+  adminNotes     String?  @db.Text
+  resolvedById   String?
+  resolvedAt     DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author     User  @relation("ReportAuthor", fields: [authorId], references: [id])
+  targetUser User? @relation("ReportTarget", fields: [targetUserId], references: [id])
+
+  @@index([authorId])
+  @@index([targetUserId])
+  @@index([status])
+}
+
+// ─── NOTIFICATIONS ────────────────────────────────────────────────────────────
+
+model Notification {
+  id       String           @id @default(cuid())
+  userId   String
+  tenantId String?
+  tripId   String?
+  type     NotificationType
+
+  title   String
+  message String   @db.Text
+  data    Json?
+  isRead  Boolean  @default(false)
+  readAt  DateTime?
+
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  trip   Trip?   @relation(fields: [tripId], references: [id])
+
+  @@index([userId, isRead])
+  @@index([tenantId])
+  @@index([createdAt])
+}
+
+// ─── SUBSCRIPTIONS ────────────────────────────────────────────────────────────
+
+model Subscription {
+  id       String             @id @default(cuid())
+  userId   String?
+  tenantId String?
+  plan     SubscriptionPlan
+  status   SubscriptionStatus @default(ACTIVE)
+
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean  @default(false)
+  cancelledAt        DateTime?
+
+  // External billing reference (Stripe, Razorpay, etc.)
+  externalId       String?
+  externalProvider String?
+
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User?   @relation(fields: [userId], references: [id])
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+
+  @@index([userId])
+  @@index([tenantId])
+  @@index([status])
+}
+
+// ─── FEATURE FLAGS ────────────────────────────────────────────────────────────
+
+model FeatureFlag {
+  id          String  @id @default(cuid())
+  key         String  @unique
+  description String?
+  enabled     Boolean @default(true)
+  metadata    Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TenantFeatureFlag {
+  id       String  @id @default(cuid())
+  tenantId String
+  key      String
+  enabled  Boolean @default(true)
+  metadata Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+}
+
+// ─── AI ───────────────────────────────────────────────────────────────────────
+
+model AIConversation {
+  id       String  @id @default(cuid())
+  userId   String
+  tenantId String?
+
+  title   String?
+  context Json?   // page context, current trip, etc.
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant   Tenant?    @relation(fields: [tenantId], references: [id])
+  messages AIMessage[]
+  requests AIRequest[]
+
+  @@index([userId])
+  @@index([tenantId])
+}
+
+model AIMessage {
+  id             String @id @default(cuid())
+  conversationId String
+  role           String // user | assistant | tool
+  content        String @db.Text
+  toolCalls      Json?
+  toolResults    Json?
+  metadata       Json?
+
+  createdAt DateTime @default(now())
+
+  conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+}
+
+model AIRequest {
+  id             String          @id @default(cuid())
+  tenantId       String?
+  userId         String
+  conversationId String?
+  feature        String
+  provider       AIProvider      @default(OPENROUTER)
+  model          String
+  status         AIRequestStatus @default(PENDING)
+
+  inputTokens    Int?
+  outputTokens   Int?
+  estimatedCost  Decimal?  @db.Decimal(10, 6)
+  latencyMs      Int?
+  errorMessage   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant       Tenant?         @relation(fields: [tenantId], references: [id])
+  conversation AIConversation? @relation(fields: [conversationId], references: [id])
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([feature])
+  @@index([createdAt])
+  @@index([provider])
+}
+
+// ─── AUDIT LOG ────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id       String      @id @default(cuid())
+  actorId  String
+  tenantId String?
+  action   AuditAction
+
+  resourceType String?
+  resourceId   String?
+  metadata     Json?
+  ipAddress    String?
+  userAgent    String?
+
+  createdAt DateTime @default(now())
+
+  actor  User    @relation("AuditActor", fields: [actorId], references: [id])
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+
+  @@index([actorId])
+  @@index([tenantId])
+  @@index([action])
+  @@index([createdAt])
+  @@index([resourceType, resourceId])
+}
