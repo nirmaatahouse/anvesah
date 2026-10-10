@@ -41,9 +41,10 @@ export default async function TripDetailPage({ params }: Props) {
       },
       members: {
         include: {
-          user: { select: { id: true, name: true, image: true, username: true } },
+          user: { select: { id: true, name: true, image: true, username: true, bio: true, travelStyles: true } },
         },
-        take: 12,
+        orderBy: { role: "asc" }, // organizers first
+        take: 20,
       },
       _count: { select: { members: true, reviews: true } },
     },
@@ -64,7 +65,7 @@ export default async function TripDetailPage({ params }: Props) {
     },
   } as typeof trip;
 
-  await incrementTripView(id).catch(() => null);
+  if (!isOwner) await incrementTripView(id, session?.user?.id ?? null).catch(() => null);
 
   // Build a static map URL as cover fallback when none is set
   let fallbackCoverImage: string | null = null;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Calendar, Users, Star, Eye, Clock, ArrowLeft, Pencil } from "lucide-react";
+import { Calendar, Users, Star, Eye, Clock, ArrowLeft } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,12 @@ export function TripDetailHero({ trip, isOwner = false, fallbackCoverImage }: He
 
         {/* Back button */}
         <div className="absolute top-4 left-4">
-          <Button variant="secondary" size="sm" className="glass" onClick={() => router.back()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => router.back()}
+            className="bg-white/80 text-gray-900 border border-white/60 hover:bg-white hover:text-gray-900 hover:scale-105 active:scale-95 backdrop-blur-sm transition-all duration-150"
+          >
             <ArrowLeft className="h-4 w-4 mr-1.5" />
             Back
           </Button>
@@ -69,13 +74,6 @@ export function TripDetailHero({ trip, isOwner = false, fallbackCoverImage }: He
 
           <div className="flex items-start justify-between gap-3 mb-3">
             <h1 className="text-2xl sm:text-3xl font-bold">{trip.title}</h1>
-            {isOwner && (
-              <Link href={`/trips/${trip.id}/edit`} className="flex-shrink-0 -mt-1">
-                <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-primary">
-                  <Pencil className="h-4 w-4" />
-                </Button>
-              </Link>
-            )}
           </div>
 
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground mb-4">

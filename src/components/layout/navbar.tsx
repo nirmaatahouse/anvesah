@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, X, Compass, MessageSquare, User, Map, Sparkles, LogOut } from "lucide-react";
+import { Menu, X, Compass, MessageSquare, User, Map, Sparkles, LogOut, Sun, Moon, Monitor } from "lucide-react";
 import { useState } from "react";
+import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -27,6 +28,17 @@ const navLinks = [
 interface NavbarProps {
   user?: SessionUser | null;
   branding: BrandingConfig;
+}
+
+function ThemeToggle() {
+  const { theme, setTheme } = useTheme();
+  const next = theme === "dark" ? "light" : theme === "light" ? "system" : "dark";
+  const Icon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
+  return (
+    <Button variant="ghost" size="icon" onClick={() => setTheme(next)} aria-label="Toggle theme">
+      <Icon className="h-4 w-4" />
+    </Button>
+  );
 }
 
 export function Navbar({ user, branding }: NavbarProps) {
@@ -146,6 +158,8 @@ export function Navbar({ user, branding }: NavbarProps) {
               </Button>
             </>
           )}
+
+          <ThemeToggle />
 
           {/* Mobile menu toggle */}
           <Button

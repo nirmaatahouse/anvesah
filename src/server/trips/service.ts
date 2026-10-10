@@ -183,11 +183,23 @@ export async function unpublishTrip(id: string): Promise<Trip> {
   });
 }
 
-export async function incrementTripView(id: string): Promise<void> {
-  await prisma.trip.update({
-    where: { id },
-    data: { viewCount: { increment: 1 } },
-  });
+export async function incrementTripView(id: string, viewerId: string | null): Promise<void> {
+  if (viewerId) {
+    // For logged-in users, only count one view per day
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const recent = await prisma.tripView.findFirst({
+      where: { tripId: id, userId: viewerId, viewedAt: { gte: since } },
+      select: { id: true },
+    });
+    if (recent) return;
+    await prisma.$transaction([
+      prisma.tripView.create({ data: { tripId: id, userId: viewerId } }),
+      prisma.trip.update({ where: { id }, data: { viewCount: { increment: 1 } } }),
+    ]);
+  } else {
+    // Anonymous visitors always count
+    await prisma.trip.update({ where: { id }, data: { viewCount: { increment: 1 } } });
+  }
 }
 
 export async function getUserTrips(

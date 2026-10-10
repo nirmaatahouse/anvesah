@@ -7,7 +7,7 @@ export const travelTools: AITool[] = [
     function: {
       name: "searchTrips",
       description:
-        "Search for available trips/packages. In white-label mode, only searches within the current tenant.",
+        "Search for available trips/packages. By default only returns upcoming/future trips. In white-label mode, only searches within the current tenant.",
       parameters: {
         type: "object",
         properties: {
@@ -27,6 +27,10 @@ export const travelTools: AITool[] = [
             description: "Travel styles like adventure, relaxed, cultural",
           },
           limit: { type: "number", description: "Number of results (max 5)" },
+          includePast: {
+            type: "boolean",
+            description: "Set to true ONLY when the user explicitly asks about past, previous, or completed trips. Default is false — always omit this unless the user specifically asks for past trips.",
+          },
         },
         required: [],
       },
@@ -153,7 +157,14 @@ async function executeSearchTrips(
     if (args.budgetMax) (where.priceMax as Record<string, unknown>).lte = args.budgetMax;
   }
 
-  if (args.startDate) {
+  if (!args.includePast) {
+    // Default: only show upcoming trips (startDate in the future, or no date set)
+    const now = new Date();
+    where.OR = [
+      { startDate: null },
+      { startDate: { gte: args.startDate ? new Date(args.startDate as string) : now } },
+    ];
+  } else if (args.startDate) {
     where.startDate = { gte: new Date(args.startDate as string) };
   }
 

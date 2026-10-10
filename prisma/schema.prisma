@@ -293,6 +293,7 @@ model User {
   subscriptions Subscription[]
   auditLogs     AuditLog[]        @relation("AuditActor")
   memories      UserMemory[]
+  tripViews     TripView[]
 
   @@index([email])
   @@index([username])
@@ -458,6 +459,7 @@ model Trip {
   reviews      Review[]
   messages     Message[]
   notifications Notification[]
+  views        TripView[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -857,4 +859,16 @@ model AuditLog {
   @@index([action])
   @@index([createdAt])
   @@index([resourceType, resourceId])
+}
+
+model TripView {
+  id       String   @id @default(cuid())
+  tripId   String
+  userId   String
+  viewedAt DateTime @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, userId, viewedAt])
 }

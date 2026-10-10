@@ -1,10 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Star, CheckCircle, XCircle, MapPin, Package, Users } from "lucide-react";
+import { Star, CheckCircle, XCircle, MapPin, Package, Users, ArrowRight } from "lucide-react";
 import { formatDateRange, initials } from "@/lib/utils";
 import type { Trip, User, TripMember, Review } from "@prisma/client";
 
@@ -15,7 +16,7 @@ const DestinationMap = dynamic(
 
 type TripWithDetails = Trip & {
   createdBy: Pick<User, "id" | "name" | "image" | "username" | "bio">;
-  members: (TripMember & { user: Pick<User, "id" | "name" | "image" | "username"> })[];
+  members: (TripMember & { user: Pick<User, "id" | "name" | "image" | "username" | "bio" | "travelStyles"> })[];
   _count: { members: number; reviews: number };
 };
 
@@ -139,23 +140,63 @@ export function TripDetailContent({ trip, reviews }: Props) {
         <>
           <Separator />
           <section>
-            <h2 className="text-xl font-semibold mb-4">
-              <Users className="inline h-5 w-5 mr-2 text-primary" />
-              Who&apos;s going ({trip._count.members})
-            </h2>
-            <div className="flex flex-wrap gap-3">
-              {trip.members.map(({ user }) => (
-                <div key={user.id} className="flex items-center gap-2 bg-muted/50 rounded-full px-3 py-1.5">
-                  <Avatar className="h-6 w-6">
-                    <AvatarImage src={user.image ?? undefined} />
-                    <AvatarFallback className="gradient-brand text-white text-[10px]">
-                      {initials(user.name ?? "?")}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span className="text-sm">{user.name}</span>
-                </div>
-              ))}
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-semibold flex items-center gap-2">
+                <Users className="h-5 w-5 text-primary" />
+                Who&apos;s going
+                <span className="text-base font-normal text-muted-foreground">({trip._count.members})</span>
+              </h2>
             </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {trip.members.map(({ user, role }) => {
+                const isOrganizer = role === "ORGANIZER";
+                const card = (
+                  <div className={`relative flex flex-col items-center gap-2 rounded-2xl border p-4 text-center transition-all ${
+                    user.username ? "hover:border-primary/40 hover:bg-accent/20 cursor-pointer" : "cursor-default"
+                  } ${isOrganizer ? "border-primary/30 bg-primary/5" : "border-border bg-card"}`}>
+                    {isOrganizer && (
+                      <span className="absolute top-2 right-2 text-[10px] font-semibold px-1.5 py-0.5 rounded-full gradient-brand text-white leading-none">
+                        Organizer
+                      </span>
+                    )}
+                    <Avatar className="h-12 w-12">
+                      <AvatarImage src={user.image ?? undefined} />
+                      <AvatarFallback className="gradient-brand text-white text-sm">
+                        {initials(user.name ?? "?")}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 w-full">
+                      <p className="text-sm font-medium truncate">{user.name ?? "Traveler"}</p>
+                      {user.bio && (
+                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 leading-relaxed">{user.bio}</p>
+                      )}
+                      {user.travelStyles.length > 0 && (
+                        <p className="text-xs text-muted-foreground mt-1 truncate">
+                          {user.travelStyles.slice(0, 2).join(" · ")}
+                        </p>
+                      )}
+                    </div>
+                    {user.username && (
+                      <span className="flex items-center gap-0.5 text-xs text-primary font-medium mt-0.5">
+                        View profile <ArrowRight className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+                );
+                return user.username ? (
+                  <Link key={user.id} href={`/profile/${user.username}`}>
+                    {card}
+                  </Link>
+                ) : (
+                  <div key={user.id}>{card}</div>
+                );
+              })}
+            </div>
+            {trip._count.members > trip.members.length && (
+              <p className="text-sm text-muted-foreground mt-3 text-center">
+                +{trip._count.members - trip.members.length} more travelers
+              </p>
+            )}
           </section>
         </>
       )}

@@ -56,7 +56,7 @@ export function TripAIChat({ userId, tripId, tripTitle, destination, onClose }: 
         const res = await fetch("/api/ai/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, conversationId }),
+          body: JSON.stringify({ message: text, conversationId, tripId }),
         });
 
         if (!res.ok || !res.body) throw new Error("Request failed");

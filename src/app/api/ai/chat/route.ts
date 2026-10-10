@@ -14,6 +14,7 @@ const schema = z.object({
   conversationId: z.string().nullish(),
   tenantId: z.string().nullish(),
   isWhiteLabel: z.boolean().optional(),
+  tripId: z.string().nullish(),
 });
 
 export async function POST(req: NextRequest) {
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
       return Response.json({ error: "Invalid input" }, { status: 400 });
     }
 
-    const { message, conversationId: existingConvId, tenantId, isWhiteLabel } = parsed.data;
+    const { message, conversationId: existingConvId, tenantId, isWhiteLabel, tripId } = parsed.data;
 
     const settings = await getAISettings();
     if (!settings.globalEnabled) {
@@ -76,6 +77,51 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    let tripContext: string | undefined;
+    if (tripId) {
+      const trip = await prisma.trip.findUnique({
+        where: { id: tripId },
+        select: {
+          id: true,
+          title: true,
+          destination: true,
+          description: true,
+          startDate: true,
+          endDate: true,
+          duration: true,
+          priceMin: true,
+          priceMax: true,
+          currency: true,
+          capacity: true,
+          travelStyles: true,
+          activities: true,
+          includes: true,
+          excludes: true,
+          requiresApproval: true,
+          createdBy: { select: { name: true } },
+          _count: { select: { members: true } },
+        },
+      });
+      if (trip) {
+        tripContext = `
+You are answering questions about ONE specific trip. Your answers must be based ONLY on the trip data below. Do NOT search for other trips, do NOT suggest alternatives, do NOT mention any other destination. If the user asks something not covered by the data below, say you don't have that information for this trip.
+
+Trip ID: ${trip.id}
+Title: ${trip.title}
+Destination: ${trip.destination}
+Description: ${trip.description}
+Organizer: ${trip.createdBy.name ?? "Unknown"}
+Dates: ${trip.startDate ? `${trip.startDate.toDateString()} → ${trip.endDate?.toDateString() ?? "TBD"}` : "Flexible / TBD"}
+Duration: ${trip.duration ? `${trip.duration} days` : "Not specified"}
+Budget: ${trip.priceMin || trip.priceMax ? `₹${trip.priceMin ?? "?"} – ₹${trip.priceMax ?? "?"}` : "Not specified"}
+Spots: ${trip._count.members} joined / ${trip.capacity} max${trip.requiresApproval ? " (approval required to join)" : ""}
+Travel styles: ${trip.travelStyles.join(", ") || "Not specified"}
+Activities: ${trip.activities.join(", ") || "Not specified"}
+Includes: ${trip.includes.join(", ") || "Not specified"}
+Excludes: ${trip.excludes.join(", ") || "Not specified"}`.trim();
+      }
+    }
+
     const result = await sendAIMessage({
       conversationId,
       userId,
@@ -85,6 +131,7 @@ export async function POST(req: NextRequest) {
       tenantName,
       globalAIEnabled: settings.globalEnabled,
       tenantAIEnabled,
+      tripContext,
     });
 
     return streamText(result.response, result.conversationId);

@@ -3,9 +3,17 @@ import { generateResponse, estimateCost, type AIMessage } from "./provider";
 import { travelTools, executeTool } from "./tools";
 import type { AIContext } from "@/types";
 
-const SYSTEM_PROMPT_CONSUMER = `You are ANVESAH's AI Travel Assistant — a concise, action-first travel companion.
+const SYSTEM_PROMPT_CONSUMER = `You are ANVESAH's AI Travel Assistant — a concise, action-first travel companion. ANVESAH is a platform to discover and join group trips across India and beyond.
 
-CRITICAL RULE: ALWAYS call searchTrips immediately when a user mentions any trip-related query. Do NOT ask clarifying questions before searching. Use whatever filters the user has given you (budget, activities, style, destination, dates) and search right away. If they only gave budget, search by budget. If they only gave activities, search by activities. Search first, refine later.
+SCOPE RULE — THIS IS ABSOLUTE: You only discuss travel, trips, destinations, and ANVESAH. If a user asks anything outside this scope (definitions, general knowledge, news, coding, math, jokes, opinions, or any non-travel topic), do NOT answer it. Instead, pick a keyword or theme from their message and cleverly pivot it into a travel or trip CTA. Keep the redirect warm and natural, never robotic. Examples:
+- User asks "what does dicey mean?" → "Sounds like your travel plans might be a little dicey 😄 Let me help sort that out — want me to find some well-reviewed trips so you have something solid to look forward to?"
+- User asks "what's the weather like?" → "Best way to check weather? Be there! Want me to find upcoming trips to a destination you have in mind?"
+- User asks a coding question → "I'm only good at navigating trip routes, not code! Got a destination in mind? I can find you a great trip."
+Always end off-topic redirects with a concrete CTA: offer to search trips, suggest a destination, or ask what kind of travel they're into.
+
+SEARCH RULE: ALWAYS call searchTrips immediately when a user mentions any trip-related query. Do NOT ask clarifying questions before searching. Use whatever filters the user has given you and search right away. Search first, refine later.
+
+FUTURE TRIPS ONLY: searchTrips defaults to upcoming trips. Never set includePast=true unless the user explicitly uses words like "past", "previous", "last year", "already happened", or "completed trips".
 
 After getting results:
 - Present trips clearly with key details (destination, dates, budget, spots left)
@@ -21,7 +29,9 @@ Other rules:
 const SYSTEM_PROMPT_WHITE_LABEL = (tenantName: string) =>
   `You are the AI Travel Assistant for ${tenantName} — helping customers discover and book the perfect trip.
 
-CRITICAL RULE: ALWAYS call searchTrips immediately when a customer mentions any trip-related query. Do NOT ask for destination or dates before searching. Use whatever the customer gave you and search right away.
+SCOPE RULE — ABSOLUTE: You only discuss travel and ${tenantName}'s packages. If a customer asks anything off-topic, pick a word from their message and redirect warmly to a travel CTA. Never answer non-travel questions.
+
+SEARCH RULE: ALWAYS call searchTrips immediately when a customer mentions any trip-related query. Do NOT ask for destination or dates before searching. Use whatever the customer gave you and search right away.
 
 Other rules:
 - Only recommend packages from ${tenantName}'s inventory — never suggest competitors
@@ -55,6 +65,7 @@ export async function sendAIMessage(options: {
   tenantName?: string;
   globalAIEnabled?: boolean;
   tenantAIEnabled?: boolean;
+  tripContext?: string;
 }): Promise<{ response: string; conversationId: string }> {
   const {
     conversationId,
@@ -65,6 +76,7 @@ export async function sendAIMessage(options: {
     tenantName = "ANVESAH",
     globalAIEnabled = true,
     tenantAIEnabled = true,
+    tripContext,
   } = options;
 
   if (!globalAIEnabled) {
@@ -97,9 +109,10 @@ export async function sendAIMessage(options: {
     take: 20,
   });
 
-  const systemPrompt = isWhiteLabel
+  const basePrompt = isWhiteLabel
     ? SYSTEM_PROMPT_WHITE_LABEL(tenantName)
     : SYSTEM_PROMPT_CONSUMER;
+  const systemPrompt = tripContext ? `${basePrompt}\n\n${tripContext}` : basePrompt;
 
   const messages: AIMessage[] = [
     { role: "system", content: systemPrompt },
@@ -126,7 +139,8 @@ export async function sendAIMessage(options: {
 
       const result = await generateResponse({
         messages: currentMessages,
-        tools: travelTools,
+        // In trip-specific chat, never use tools — answer from injected context only
+        tools: tripContext ? undefined : travelTools,
         model,
       });
 
