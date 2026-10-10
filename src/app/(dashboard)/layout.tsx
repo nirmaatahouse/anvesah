@@ -19,7 +19,7 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const session = await auth();
-  if (!session?.user) redirect("/login?callbackUrl=/dashboard");
+  if (!session?.user) redirect("/login");
 
   const user = {
     id: session.user.id ?? "",

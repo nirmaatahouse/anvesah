@@ -186,3 +186,50 @@ export function calculateTripMatch(
     signals,
   };
 }
+
+type UserProfile = Pick<User, "travelStyles" | "interests" | "budgetMin" | "budgetMax" | "pacePreference" | "accommodationPreference">;
+
+// Returns 0–100 compatibility between two traveller profiles
+export function calculateUserMatch(viewer: UserProfile, member: UserProfile): number {
+  let score = 0;
+
+  // Travel style — Jaccard overlap (40 pts)
+  if (viewer.travelStyles.length > 0 && member.travelStyles.length > 0) {
+    const v = new Set(viewer.travelStyles.map((s) => s.toLowerCase()));
+    const m = new Set(member.travelStyles.map((s) => s.toLowerCase()));
+    const intersection = [...v].filter((s) => m.has(s)).length;
+    const union = new Set([...v, ...m]).size;
+    score += (intersection / union) * 40;
+  } else {
+    score += 20; // both unspecified = neutral
+  }
+
+  // Interests — partial substring overlap (30 pts)
+  if (viewer.interests.length > 0 && member.interests.length > 0) {
+    const v = viewer.interests.map((i) => i.toLowerCase());
+    const m = member.interests.map((i) => i.toLowerCase());
+    const matched = m.filter((mi) => v.some((vi) => vi.includes(mi) || mi.includes(vi))).length;
+    const union = new Set([...v, ...m]).size;
+    score += (matched / Math.max(union, 1)) * 30;
+  } else {
+    score += 15;
+  }
+
+  // Budget range overlap (20 pts)
+  if (viewer.budgetMin != null && viewer.budgetMax != null && member.budgetMin != null && member.budgetMax != null) {
+    const overlap = Math.min(viewer.budgetMax, member.budgetMax) - Math.max(viewer.budgetMin, member.budgetMin);
+    const union = Math.max(viewer.budgetMax, member.budgetMax) - Math.min(viewer.budgetMin, member.budgetMin);
+    if (overlap > 0 && union > 0) score += (overlap / union) * 20;
+  } else {
+    score += 10;
+  }
+
+  // Pace preference (10 pts)
+  if (viewer.pacePreference && member.pacePreference) {
+    if (viewer.pacePreference === member.pacePreference) score += 10;
+  } else {
+    score += 5;
+  }
+
+  return Math.round(Math.min(score, 100));
+}

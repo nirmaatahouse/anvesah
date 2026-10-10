@@ -32,7 +32,19 @@ interface PageProps {
 }
 
 async function TripResults({ params, view }: { params: TripSearchParams; view: "list" | "map" }) {
-  const result = await searchTrips({ ...params, limit: view === "map" ? 50 : undefined });
+  let result: Awaited<ReturnType<typeof searchTrips>>;
+  try {
+    result = await searchTrips({ ...params, limit: view === "map" ? 50 : undefined });
+  } catch {
+    return (
+      <EmptyState
+        icon={Compass}
+        title="Couldn't load trips"
+        description="We're having trouble connecting to the database. Please try again in a moment."
+        action={{ label: "Refresh", href: "/discover" }}
+      />
+    );
+  }
 
   if (result.items.length === 0) {
     return (

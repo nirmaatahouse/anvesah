@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Menu, X, Compass, MessageSquare, User, Map, Sparkles, LogOut, Sun, Moon, Monitor } from "lucide-react";
-import { useState } from "react";
+import { Menu, X, Compass, MessageSquare, User, Map, Sparkles, LogOut, Sun, Moon, Monitor, CreditCard } from "lucide-react";
+import { useState, useEffect } from "react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -32,6 +32,17 @@ interface NavbarProps {
 
 function ThemeToggle() {
   const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  if (!mounted) {
+    return (
+      <Button variant="ghost" size="icon" aria-label="Toggle theme">
+        <Monitor className="h-4 w-4" />
+      </Button>
+    );
+  }
+
   const next = theme === "dark" ? "light" : theme === "light" ? "system" : "dark";
   const Icon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
   return (
@@ -129,6 +140,9 @@ export function Navbar({ user, branding }: NavbarProps) {
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => router.push(`/profile/${user.username ?? user.id}`)}>
                     <User className="h-4 w-4 mr-2" />Profile
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => router.push("/settings/billing")}>
+                    <CreditCard className="h-4 w-4 mr-2" />Billing & Plan
                   </DropdownMenuItem>
                   {user.role === "SUPER_ADMIN" && (
                     <>

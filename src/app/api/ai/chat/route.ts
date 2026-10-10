@@ -7,6 +7,7 @@ import {
   getAISettings,
 } from "@/server/ai/service";
 import { getUserMembership } from "@/server/tenants/service";
+import { checkAndIncrementUsage } from "@/server/ai/usage";
 import { prisma } from "@/db/prisma/client";
 
 const schema = z.object({
@@ -34,6 +35,17 @@ export async function POST(req: NextRequest) {
     }
 
     const { message, conversationId: existingConvId, tenantId, isWhiteLabel, tripId } = parsed.data;
+
+    // Trip-specific chat is always free. General chat is rate-limited.
+    if (!tripId) {
+      const usage = await checkAndIncrementUsage(userId);
+      if (!usage.allowed) {
+        return Response.json(
+          { error: "LIMIT_REACHED", dailyUsed: usage.dailyUsed, credits: usage.credits },
+          { status: 429 }
+        );
+      }
+    }
 
     const settings = await getAISettings();
     if (!settings.globalEnabled) {

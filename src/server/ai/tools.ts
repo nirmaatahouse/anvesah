@@ -97,6 +97,30 @@ export const travelTools: AITool[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "getUserPhotos",
+      description:
+        "Get photos from the current user's travel memories. Call this when the user asks to see their photos, wants to recall what a place looked like, or asks about their travel experiences. Returns photo URLs to display inline.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Search term — destination name, place type, or subject (e.g. 'hotel', 'beach', 'Goa', 'food')",
+          },
+          category: {
+            type: "string",
+            description: "Filter by category",
+            enum: ["hotel", "food", "activity", "transport", "landscape", "people", "other"],
+          },
+          limit: { type: "number", description: "Number of photos to return (max 6)" },
+        },
+        required: [],
+      },
+    },
+  },
 ];
 
 // ─── TOOL EXECUTORS ───────────────────────────────────────────────────────────
@@ -122,6 +146,8 @@ export async function executeTool(
       return executeCompareTrips(args, ctx);
     case "getTenantProfile":
       return executeGetTenantProfile(args);
+    case "getUserPhotos":
+      return executeGetUserPhotos(args, ctx);
     default:
       return { error: `Unknown tool: ${name}` };
   }
@@ -376,4 +402,58 @@ async function executeGetTenantProfile(args: Record<string, unknown>) {
 
   if (!tenant) return { error: "Company not found." };
   return tenant;
+}
+
+async function executeGetUserPhotos(args: Record<string, unknown>, ctx: ToolContext) {
+  if (!ctx.userId) return { error: "No user context available." };
+
+  const limit = Math.min(Number(args.limit ?? 6), 6);
+  const q = (args.query as string | undefined)?.toLowerCase().trim();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const where: Record<string, any> = {
+    userId: ctx.userId,
+    type: "IMAGE",
+  };
+
+  if (args.category) {
+    where.category = args.category;
+  }
+
+  if (q) {
+    where.OR = [
+      { caption: { contains: q, mode: "insensitive" } },
+      { category: { contains: q, mode: "insensitive" } },
+      { tags: { has: q } },
+    ];
+    // Also remove the category filter if we have a text query — search is broader
+    delete where.category;
+    if (args.category) where.OR.push({ category: args.category });
+  }
+
+  const photos = await prisma.userMemory.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    select: { id: true, url: true, caption: true, category: true, tags: true },
+  });
+
+  if (photos.length === 0) {
+    return {
+      found: 0,
+      message: q
+        ? `No photos found matching "${q}". The user may not have uploaded photos with that tag yet.`
+        : "No photos uploaded yet.",
+    };
+  }
+
+  return {
+    found: photos.length,
+    photos: photos.map((p) => ({
+      url: p.url,
+      caption: p.caption ?? p.category ?? "Travel memory",
+      category: p.category,
+    })),
+    instruction: "Display each photo as a markdown image: ![caption](url). Show them in your response alongside relevant text.",
+  };
 }

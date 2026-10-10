@@ -1,10 +1,12 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ─── ENUMS ────────────────────────────────────────────────────────────────────
@@ -28,6 +30,20 @@ enum SubscriptionPlan {
   GROWTH
   BUSINESS
   ENTERPRISE
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum PaymentType {
+  SEAT_FEE
+  FEATURED_BOOST
+  AI_CREDITS
+  PRO_ORGANIZER
 }
 
 enum SubscriptionStatus {
@@ -264,6 +280,9 @@ model User {
   averageRating  Decimal? @db.Decimal(3, 2)
   reviewCount    Int @default(0)
 
+  // Monetization
+  aiCredits Int @default(0) // purchased top-up credits
+
   // Status
   isActive    Boolean   @default(true)
   isBanned    Boolean   @default(false)
@@ -294,6 +313,8 @@ model User {
   auditLogs     AuditLog[]        @relation("AuditActor")
   memories      UserMemory[]
   tripViews     TripView[]
+  aiUsageDays   AIUsageDay[]
+  payments      Payment[]
 
   @@index([email])
   @@index([username])
@@ -460,6 +481,7 @@ model Trip {
   messages     Message[]
   notifications Notification[]
   views        TripView[]
+  payments     Payment[]
 
   @@unique([tenantId, slug])
   @@index([tenantId])
@@ -594,6 +616,10 @@ model Review {
 
   content    String  @db.Text
   isVerified Boolean @default(false)
+
+  // Owner demotion — Pro profile owners can push a review to the bottom and blur it for free viewers
+  isDemoted  Boolean   @default(false)
+  demotedAt  DateTime?
 
   // AI summary reference
   aiSummary  String? @db.Text
@@ -825,6 +851,8 @@ model UserMemory {
   url       String
   type      MemoryType @default(IMAGE)
   caption   String?
+  category  String?    // hotel | food | activity | transport | landscape | people | other
+  tags      String[]   // lowercase searchable keywords, auto-derived from category
   tripId    String?
 
   createdAt DateTime @default(now())
@@ -832,6 +860,7 @@ model UserMemory {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([userId, type])
   @@index([createdAt])
 }
 
@@ -871,4 +900,43 @@ model TripView {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([tripId, userId, viewedAt])
+}
+
+model AIUsageDay {
+  id     String @id @default(cuid())
+  userId String
+  date   String // YYYY-MM-DD
+  count  Int    @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId])
+}
+
+model Payment {
+  id     String        @id @default(cuid())
+  userId String
+  type   PaymentType
+  status PaymentStatus @default(PENDING)
+  amount Int           // in paise (₹99 = 9900)
+
+  tripId  String? // SEAT_FEE or FEATURED_BOOST
+  seats   Int?    // SEAT_FEE: number of seats charged
+  credits Int?    // AI_CREDITS: credits granted
+
+  externalId       String? // Razorpay/Stripe order id
+  externalProvider String?
+
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User  @relation(fields: [userId], references: [id])
+  trip Trip? @relation(fields: [tripId], references: [id])
+
+  @@index([userId])
+  @@index([tripId])
+  @@index([status])
+  @@index([type])
 }

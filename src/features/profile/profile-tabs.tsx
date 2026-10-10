@@ -13,6 +13,8 @@ interface Memory {
   url: string;
   type: "IMAGE" | "VIDEO";
   caption: string | null;
+  category: string | null;
+  tags: string[];
   createdAt: string;
 }
 
@@ -21,6 +23,7 @@ interface UserReview {
   overallRating: number;
   content: string;
   isVerified: boolean;
+  isDemoted: boolean;
   createdAt: Date;
   author: {
     id: string;
@@ -47,7 +50,11 @@ interface Props {
   userId: string;
   isOwnProfile: boolean;
   memories: Memory[];
+  isPro: boolean;
+  imageCount: number;
   reviews: UserReview[];
+  ownerIsPro: boolean;
+  viewerIsPro: boolean;
   averageRating: number | null;
   reviewCount: number;
   givenReviews: GivenReview[];
@@ -59,7 +66,11 @@ export function ProfileTabs({
   userId,
   isOwnProfile,
   memories,
+  isPro,
+  imageCount,
   reviews,
+  ownerIsPro,
+  viewerIsPro,
   averageRating,
   reviewCount,
   givenReviews,
@@ -108,6 +119,8 @@ export function ProfileTabs({
           userId={userId}
           isOwnProfile={isOwnProfile}
           initialMemories={memories}
+          isPro={isPro}
+          imageCount={imageCount}
         />
       </TabsContent>
 
@@ -116,6 +129,9 @@ export function ProfileTabs({
           reviews={reviews}
           averageRating={averageRating}
           reviewCount={reviewCount}
+          isOwnProfile={isOwnProfile}
+          ownerIsPro={ownerIsPro}
+          viewerIsPro={viewerIsPro}
         />
       </TabsContent>
 

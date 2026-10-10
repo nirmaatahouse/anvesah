@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Sparkles, Send, User, AlertCircle } from "lucide-react";
+import { Sparkles, Send, User, AlertCircle, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
 
@@ -14,6 +14,14 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   streaming?: boolean;
+}
+
+interface UsageStatus {
+  plan: "free" | "pro";
+  dailyUsed: number;
+  dailyLimit: number;
+  remaining: number | null;
+  credits: number;
 }
 
 interface AIChatProps {
@@ -47,9 +55,23 @@ export function AIChat({
   const [isLoading, setIsLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [usage, setUsage] = useState<UsageStatus | null>(null);
+  const [limitReached, setLimitReached] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const msgCounter = useRef(0);
+
+  useEffect(() => {
+    fetch("/api/ai/usage")
+      .then((r) => r.json())
+      .then((data: UsageStatus) => {
+        setUsage(data);
+        if (data.plan === "free" && data.remaining === 0 && data.credits === 0) {
+          setLimitReached(true);
+        }
+      })
+      .catch(() => null);
+  }, []);
 
   const aiEnabled =
     aiSettings.globalEnabled &&
@@ -85,6 +107,13 @@ export function AIChat({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: text, conversationId, tenantId, isWhiteLabel }),
         });
+
+        if (res.status === 429) {
+          setMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+          setLimitReached(true);
+          setUsage((u) => u ? { ...u, remaining: 0 } : u);
+          return;
+        }
 
         if (!res.ok || !res.body) {
           throw new Error("Request failed");
@@ -123,6 +152,12 @@ export function AIChat({
                     m.id === assistantMsgId ? { ...m, streaming: false } : m
                   )
                 );
+                // Update local usage counter
+                setUsage((u) => {
+                  if (!u || u.plan === "pro") return u;
+                  const newRemaining = Math.max(0, (u.remaining ?? 0) - 1);
+                  return { ...u, remaining: newRemaining };
+                });
               }
             } catch {}
           }
@@ -216,8 +251,22 @@ export function AIChat({
                 )}
               >
                 {message.role === "assistant" ? (
-                  <div className="prose prose-sm dark:prose-invert max-w-none prose-p:my-1 prose-ul:my-1 prose-li:my-0.5 prose-headings:my-2">
-                    <ReactMarkdown>{message.content}</ReactMarkdown>
+                  <div className="prose prose-sm dark:prose-invert max-w-none prose-p:my-1 prose-ul:my-1 prose-li:my-0.5 prose-headings:my-2 prose-img:rounded-xl prose-img:max-w-[200px] prose-img:max-h-[200px] prose-img:object-cover prose-img:inline-block prose-img:m-1 prose-img:cursor-pointer prose-img:border prose-img:border-border">
+                    <ReactMarkdown
+                      components={{
+                        img: ({ src, alt }) => (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={src ?? ""}
+                            alt={alt ?? ""}
+                            className="rounded-xl max-w-[180px] max-h-[180px] object-cover inline-block m-1 border border-border cursor-pointer hover:opacity-90 transition-opacity"
+                            onClick={() => typeof src === "string" && window.open(src, "_blank")}
+                          />
+                        ),
+                      }}
+                    >
+                      {message.content}
+                    </ReactMarkdown>
                     {message.streaming && message.content === "" && (
                       <span className="inline-flex gap-0.5 items-center h-4">
                         <span className="h-1.5 w-1.5 bg-muted-foreground rounded-full animate-bounce [animation-delay:-0.3s]" />
@@ -249,6 +298,20 @@ export function AIChat({
         </div>
       )}
 
+      {/* Limit wall */}
+      {limitReached && (
+        <div className="mx-4 mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-center">
+          <Zap className="h-5 w-5 text-amber-500 mx-auto mb-2" />
+          <p className="text-sm font-medium mb-0.5">You&apos;ve used all 10 free messages today</p>
+          <p className="text-xs text-muted-foreground mb-3">
+            Resets at midnight · or get instant top-up
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Contact us to get more messages or upgrade your plan.
+          </p>
+        </div>
+      )}
+
       {/* Input */}
       <div className="p-4 border-t border-border">
         <div className="flex gap-2 items-end">
@@ -260,20 +323,40 @@ export function AIChat({
             placeholder="Ask about trips, destinations, budget…"
             className="resize-none min-h-[44px] max-h-32 rounded-xl"
             rows={1}
-            disabled={isLoading}
+            disabled={isLoading || limitReached}
           />
           <Button
             onClick={() => sendMessage(input)}
-            disabled={!input.trim() || isLoading}
+            disabled={!input.trim() || isLoading || limitReached}
             size="icon"
             className="gradient-brand text-white border-0 h-11 w-11 rounded-xl flex-shrink-0"
           >
             <Send className="h-4 w-4" />
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground mt-2 text-center">
-          AI recommendations are based on real trips in our platform.
-        </p>
+
+        {/* Usage indicator */}
+        {usage && usage.plan === "free" && !limitReached && (
+          <div className="flex items-center justify-between mt-2">
+            <p className="text-xs text-muted-foreground">
+              AI recommendations are based on real trips.
+            </p>
+            <span className={cn(
+              "text-xs font-medium tabular-nums",
+              (usage.remaining ?? 0) <= 3 ? "text-amber-500" : "text-muted-foreground"
+            )}>
+              {usage.remaining} / {usage.dailyLimit} left today
+            </span>
+          </div>
+        )}
+        {usage?.plan === "pro" && (
+          <p className="text-xs text-muted-foreground mt-2 text-center">Pro · Unlimited messages</p>
+        )}
+        {!usage && (
+          <p className="text-xs text-muted-foreground mt-2 text-center">
+            AI recommendations are based on real trips in our platform.
+          </p>
+        )}
       </div>
     </div>
   );

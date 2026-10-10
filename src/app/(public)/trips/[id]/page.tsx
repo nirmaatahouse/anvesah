@@ -3,10 +3,12 @@ import { auth } from "@/server/auth";
 import { prisma } from "@/db/prisma/client";
 import { incrementTripView } from "@/server/trips/service";
 import { geocode } from "@/lib/geocode";
+import { calculateTripMatch, calculateUserMatch } from "@/server/matching/service";
 import { TripDetailHero } from "@/features/trips/trip-detail-hero";
 import { TripDetailContent } from "@/features/trips/trip-detail-content";
 import { TripJoinPanel } from "@/features/trips/trip-join-panel";
 import type { Metadata } from "next";
+import type { MatchScore } from "@/types";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -41,9 +43,15 @@ export default async function TripDetailPage({ params }: Props) {
       },
       members: {
         include: {
-          user: { select: { id: true, name: true, image: true, username: true, bio: true, travelStyles: true } },
+          user: {
+            select: {
+              id: true, name: true, image: true, username: true, bio: true,
+              travelStyles: true, interests: true, budgetMin: true, budgetMax: true,
+              pacePreference: true, accommodationPreference: true,
+            },
+          },
         },
-        orderBy: { role: "asc" }, // organizers first
+        orderBy: { role: "asc" },
         take: 20,
       },
       _count: { select: { members: true, reviews: true } },
@@ -78,8 +86,44 @@ export default async function TripDetailPage({ params }: Props) {
 
   const userId = session?.user?.id;
   let memberStatus: "member" | "requested" | "none" = "none";
+  let viewerIsPro = false;
+  let compatibilityScore: MatchScore | null = null;
+  let memberCompatibility: Record<string, number> = {};
 
   if (userId) {
+    const [viewerSub, viewerProfile] = await Promise.all([
+      prisma.subscription.findFirst({
+        where: {
+          userId,
+          plan: "TRAVELER_PLUS",
+          status: "ACTIVE",
+          currentPeriodEnd: { gte: new Date() },
+        },
+        select: { id: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          travelStyles: true,
+          interests: true,
+          budgetMin: true,
+          budgetMax: true,
+          accommodationPreference: true,
+          pacePreference: true,
+        },
+      }),
+    ]);
+
+    viewerIsPro = !!viewerSub;
+
+    if (viewerIsPro && viewerProfile) {
+      compatibilityScore = calculateTripMatch(trip, viewerProfile);
+      for (const { user: member } of trip.members) {
+        if (member.id !== userId) {
+          memberCompatibility[member.id] = calculateUserMatch(viewerProfile, member);
+        }
+      }
+    }
 
     if (!isOwner) {
       const [member, request] = await Promise.all([
@@ -116,7 +160,14 @@ export default async function TripDetailPage({ params }: Props) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
-            <TripDetailContent trip={tripData} reviews={reviews} />
+            <TripDetailContent
+              trip={tripData}
+              reviews={reviews}
+              viewerIsPro={viewerIsPro}
+              isAuthenticated={!!userId}
+              compatibilityScore={compatibilityScore}
+              memberCompatibility={memberCompatibility}
+            />
           </div>
 
           <div className="lg:col-span-1">

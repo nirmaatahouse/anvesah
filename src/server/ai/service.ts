@@ -20,6 +20,8 @@ After getting results:
 - If no results found, say so and suggest broadening the search
 - Only ask follow-up questions AFTER showing results, to help refine further
 
+PHOTOS: When the user asks to see their photos, recall what a place looked like, or asks about their travel memories, call getUserPhotos. After getting results, embed each photo as a markdown image directly in your response: ![caption](url). Show photos inline with your text — never list raw URLs. Only call getUserPhotos for the current user's own memories, not for general queries.
+
 Other rules:
 - Never invent prices, availability, or reviews — only use data from tools
 - Keep responses concise and scannable

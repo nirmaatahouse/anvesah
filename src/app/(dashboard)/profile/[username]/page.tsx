@@ -56,60 +56,92 @@ export default async function ProfilePage({ params }: Props) {
   if (!user) notFound();
 
   const isOwnProfile = session?.user?.id === user.id;
+  const viewerId = session?.user?.id;
 
-  const [trips, memories, reviews, givenReviews, tripsOrganisedCount, tripsJoinedCount] = await Promise.all([
-    prisma.trip.findMany({
-      where: {
-        createdById: user.id,
-        status: { in: isOwnProfile ? ["PUBLISHED", "COMPLETED", "DRAFT"] : ["PUBLISHED", "COMPLETED"] },
-        tenantId: null,
-      },
-      include: {
-        createdBy: {
-          select: { id: true, name: true, image: true, username: true, averageRating: true },
+  const [trips, memories, reviews, givenReviews, tripsOrganisedCount, tripsJoinedCount, ownerProSub, viewerProSub] =
+    await Promise.all([
+      prisma.trip.findMany({
+        where: {
+          createdById: user.id,
+          status: { in: isOwnProfile ? ["PUBLISHED", "COMPLETED", "DRAFT"] : ["PUBLISHED", "COMPLETED"] },
+          tenantId: null,
         },
-        _count: { select: { members: true, reviews: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 12,
-    }),
-
-    prisma.userMemory.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
-
-    prisma.review.findMany({
-      where: { entityType: "USER", targetUserId: user.id },
-      include: {
-        author: { select: { id: true, name: true, image: true, username: true } },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    }),
-
-    isOwnProfile
-      ? prisma.review.findMany({
-          where: { authorId: user.id },
-          include: {
-            trip: { select: { id: true, title: true, destination: true } },
+        include: {
+          createdBy: {
+            select: { id: true, name: true, image: true, username: true, averageRating: true },
           },
-          orderBy: { createdAt: "desc" },
-          take: 50,
-        })
-      : Promise.resolve([]),
+          _count: { select: { members: true, reviews: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+      }),
 
-    prisma.trip.count({
-      where: { createdById: user.id, tenantId: null },
-    }),
+      prisma.userMemory.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
 
-    prisma.tripMember.count({
-      where: { userId: user.id, role: "MEMBER" },
-    }),
-  ]);
+      prisma.review.findMany({
+        where: { entityType: "USER", targetUserId: user.id },
+        include: {
+          author: { select: { id: true, name: true, image: true, username: true } },
+        },
+        // demoted reviews go to the bottom on the server
+        orderBy: [{ isDemoted: "asc" }, { createdAt: "desc" }],
+        take: 50,
+      }),
 
-  // Serialize Decimals for client boundary
+      isOwnProfile
+        ? prisma.review.findMany({
+            where: { authorId: user.id },
+            include: {
+              trip: { select: { id: true, title: true, destination: true } },
+            },
+            orderBy: { createdAt: "desc" },
+            take: 50,
+          })
+        : Promise.resolve([]),
+
+      prisma.trip.count({
+        where: { createdById: user.id, tenantId: null },
+      }),
+
+      prisma.tripMember.count({
+        where: { userId: user.id, role: "MEMBER" },
+      }),
+
+      // Owner's Pro status — needed for demotion controls
+      prisma.subscription.findFirst({
+        where: {
+          userId: user.id,
+          plan: "TRAVELER_PLUS",
+          status: "ACTIVE",
+          currentPeriodEnd: { gte: new Date() },
+        },
+        select: { id: true },
+      }),
+
+      // Viewer's Pro status — needed for blur control (skip if own profile, same as ownerPro)
+      !isOwnProfile && viewerId
+        ? prisma.subscription.findFirst({
+            where: {
+              userId: viewerId,
+              plan: "TRAVELER_PLUS",
+              status: "ACTIVE",
+              currentPeriodEnd: { gte: new Date() },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+  const ownerIsPro = !!ownerProSub;
+  // When viewing own profile, viewer IS the owner
+  const viewerIsPro = isOwnProfile ? ownerIsPro : !!viewerProSub;
+
+  const imageCount = memories.filter((m) => m.type === "IMAGE").length;
+
   const serializedTrips = trips.map((t) => ({
     ...t,
     priceMin: t.priceMin != null ? Number(t.priceMin) : null,
@@ -150,7 +182,11 @@ export default async function ProfilePage({ params }: Props) {
         userId={user.id}
         isOwnProfile={isOwnProfile}
         memories={serializedMemories}
+        isPro={ownerIsPro}
+        imageCount={imageCount}
         reviews={serializedReviews}
+        ownerIsPro={ownerIsPro}
+        viewerIsPro={viewerIsPro}
         averageRating={user.averageRating != null ? Number(user.averageRating) : null}
         reviewCount={user.reviewCount}
         givenReviews={serializedGivenReviews}
