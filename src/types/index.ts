@@ -118,6 +118,7 @@ export interface TripSearchParams {
   tenantId?: string;
   type?: string;
   status?: string;
+  sortBy?: "date" | "price";
   page?: number;
   limit?: number;
 }

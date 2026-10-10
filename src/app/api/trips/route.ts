@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/server/auth";
-import { createTrip } from "@/server/trips/service";
+import { createTrip, publishTrip } from "@/server/trips/service";
 
 export async function POST(request: NextRequest) {
   const session = await auth();
-  if (!session?.user) {
+  if (!session?.user?.id) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
 
@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
     travelStyles?: string[];
     activities?: string[];
     requiresApproval?: boolean;
+    coverImage?: string;
   };
 
   if (!body.title?.trim() || !body.destination?.trim() || !body.description?.trim()) {
@@ -53,6 +54,7 @@ export async function POST(request: NextRequest) {
     capacity: body.capacity ?? 10,
     travelStyles: body.travelStyles ?? [],
     activities: body.activities ?? [],
+    coverImage: body.coverImage,
   });
 
   await import("@/db/prisma/client").then(({ prisma }) =>
@@ -61,6 +63,8 @@ export async function POST(request: NextRequest) {
       data: { requiresApproval: body.requiresApproval ?? false },
     })
   );
+
+  await publishTrip(trip.id);
 
   return NextResponse.json({ success: true, tripId: trip.id });
 }

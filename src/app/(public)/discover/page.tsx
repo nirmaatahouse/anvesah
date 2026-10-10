@@ -5,6 +5,9 @@ import { TripCard } from "@/components/shared/trip-card";
 import { TripGridSkeleton } from "@/components/shared/loading-state";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DiscoverFilters } from "@/features/trips/discover-filters";
+import { SortToggle } from "@/features/trips/sort-toggle";
+import { ViewToggle } from "@/features/trips/view-toggle";
+import { DiscoverMapClient } from "@/features/trips/discover-map-client";
 import { Compass } from "lucide-react";
 import type { TripSearchParams } from "@/types";
 
@@ -17,16 +20,19 @@ interface PageProps {
   searchParams: Promise<{
     destination?: string;
     startDate?: string;
+    endDate?: string;
     budgetMin?: string;
     budgetMax?: string;
     travelStyles?: string | string[];
     activities?: string | string[];
+    sortBy?: string;
+    view?: string;
     page?: string;
   }>;
 }
 
-async function TripGrid({ params }: { params: TripSearchParams }) {
-  const result = await searchTrips(params);
+async function TripResults({ params, view }: { params: TripSearchParams; view: "list" | "map" }) {
+  const result = await searchTrips({ ...params, limit: view === "map" ? 50 : undefined });
 
   if (result.items.length === 0) {
     return (
@@ -37,6 +43,10 @@ async function TripGrid({ params }: { params: TripSearchParams }) {
         action={{ label: "Create a trip", href: "/trips/create" }}
       />
     );
+  }
+
+  if (view === "map") {
+    return <DiscoverMapClient trips={result.items} />;
   }
 
   return (
@@ -55,10 +65,12 @@ async function TripGrid({ params }: { params: TripSearchParams }) {
 
 export default async function DiscoverPage({ searchParams }: PageProps) {
   const sp = await searchParams;
+  const view = sp.view === "map" ? "map" : "list";
 
   const params: TripSearchParams = {
     destination: sp.destination,
     startDate: sp.startDate ? new Date(sp.startDate) : undefined,
+    endDate: sp.endDate ? new Date(sp.endDate) : undefined,
     budgetMin: sp.budgetMin ? Number(sp.budgetMin) : undefined,
     budgetMax: sp.budgetMax ? Number(sp.budgetMax) : undefined,
     travelStyles: sp.travelStyles
@@ -66,6 +78,7 @@ export default async function DiscoverPage({ searchParams }: PageProps) {
         ? sp.travelStyles
         : [sp.travelStyles]
       : undefined,
+    sortBy: sp.sortBy === "price" ? "price" : sp.sortBy === "date" ? "date" : undefined,
     page: sp.page ? Number(sp.page) : 1,
   };
 
@@ -77,15 +90,21 @@ export default async function DiscoverPage({ searchParams }: PageProps) {
       </div>
 
       <div className="flex flex-col lg:flex-row gap-8">
-        {/* Filters sidebar */}
         <aside className="w-full lg:w-64 flex-shrink-0">
           <DiscoverFilters initialParams={params} />
         </aside>
 
-        {/* Trip grid */}
-        <div className="flex-1 min-w-0">
-          <Suspense fallback={<TripGridSkeleton />}>
-            <TripGrid params={params} />
+        <div className="flex-1 min-w-0 space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            {view === "list" && (
+              <SortToggle currentSort={params.sortBy} hasDateFilter={!!(params.startDate || params.endDate)} />
+            )}
+            <div className="ml-auto">
+              <ViewToggle current={view} />
+            </div>
+          </div>
+          <Suspense fallback={view === "map" ? <div className="h-[520px] rounded-xl bg-muted animate-pulse" /> : <TripGridSkeleton />}>
+            <TripResults params={params} view={view} />
           </Suspense>
         </div>
       </div>

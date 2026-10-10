@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { auth } from "@/server/auth";
 import { prisma } from "@/db/prisma/client";
 import { incrementTripView } from "@/server/trips/service";
+import { geocode } from "@/lib/geocode";
 import { TripDetailHero } from "@/features/trips/trip-detail-hero";
 import { TripDetailContent } from "@/features/trips/trip-detail-content";
 import { TripJoinPanel } from "@/features/trips/trip-join-panel";
@@ -15,7 +16,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const trip = await prisma.trip.findUnique({ where: { id }, select: { title: true, destination: true } });
   if (!trip) return { title: "Trip Not Found" };
-  return { title: `${trip.title} — ${trip.destination} | ANVESAH` };
+  return { title: `${trip.title} | ${trip.destination} | ANVESAH` };
 }
 
 export default async function TripDetailPage({ params }: Props) {
@@ -48,16 +49,36 @@ export default async function TripDetailPage({ params }: Props) {
     },
   });
 
-  if (!trip || !["PUBLISHED", "COMPLETED"].includes(trip.status)) notFound();
+  const isOwner = session?.user?.id === trip?.createdById;
+  if (!trip || (!["PUBLISHED", "COMPLETED"].includes(trip.status) && !isOwner)) notFound();
+
+  // Serialize Prisma Decimal fields so they can cross the Server→Client boundary
+  const tripData = {
+    ...trip,
+    priceMin: trip.priceMin != null ? Number(trip.priceMin) : null,
+    priceMax: trip.priceMax != null ? Number(trip.priceMax) : null,
+    averageRating: trip.averageRating != null ? Number(trip.averageRating) : null,
+    createdBy: {
+      ...trip.createdBy,
+      averageRating: trip.createdBy.averageRating != null ? Number(trip.createdBy.averageRating) : null,
+    },
+  } as typeof trip;
 
   await incrementTripView(id).catch(() => null);
 
+  // Build a static map URL as cover fallback when none is set
+  let fallbackCoverImage: string | null = null;
+  if (!trip.coverImage) {
+    const geo = await geocode(trip.destination).catch(() => null);
+    if (geo) {
+      fallbackCoverImage = `https://staticmap.openstreetmap.de/staticmap.php?center=${geo.lat},${geo.lng}&zoom=9&size=1280x400&maptype=mapnik&markers=${geo.lat},${geo.lng},red-pushpin`;
+    }
+  }
+
   const userId = session?.user?.id;
   let memberStatus: "member" | "requested" | "none" = "none";
-  let isOwner = false;
 
   if (userId) {
-    isOwner = trip.createdById === userId;
 
     if (!isOwner) {
       const [member, request] = await Promise.all([
@@ -73,7 +94,7 @@ export default async function TripDetailPage({ params }: Props) {
     }
   }
 
-  const reviews = await prisma.review.findMany({
+  const rawReviews = await prisma.review.findMany({
     where: { entityType: "TRIP", entityId: id },
     include: {
       author: { select: { id: true, name: true, image: true, username: true } },
@@ -82,19 +103,24 @@ export default async function TripDetailPage({ params }: Props) {
     take: 6,
   });
 
+  const reviews = rawReviews.map((r) => ({
+    ...r,
+    overallRating: Number(r.overallRating),
+  })) as unknown as typeof rawReviews;
+
   return (
     <div className="min-h-screen bg-background">
-      <TripDetailHero trip={trip} />
+      <TripDetailHero trip={tripData} isOwner={isOwner} fallbackCoverImage={fallbackCoverImage} />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
-            <TripDetailContent trip={trip} reviews={reviews} />
+            <TripDetailContent trip={tripData} reviews={reviews} />
           </div>
 
           <div className="lg:col-span-1">
             <TripJoinPanel
-              trip={trip}
+              trip={tripData}
               userId={userId ?? null}
               isOwner={isOwner}
               memberStatus={memberStatus}

@@ -1,6 +1,7 @@
 "use client";
 
-import { MapPin, Calendar, Users, Star, Eye, Clock, ArrowLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Calendar, Users, Star, Eye, Clock, ArrowLeft, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -14,17 +15,25 @@ type TripWithDetails = Trip & {
   _count: { members: number; reviews: number };
 };
 
-export function TripDetailHero({ trip }: { trip: TripWithDetails }) {
+interface HeroProps {
+  trip: TripWithDetails;
+  isOwner?: boolean;
+  fallbackCoverImage?: string | null;
+}
+
+export function TripDetailHero({ trip, isOwner = false, fallbackCoverImage }: HeroProps) {
+  const router = useRouter();
+  const coverSrc = trip.coverImage ?? fallbackCoverImage ?? null;
   const spotsLeft = trip.capacity - trip.currentParticipants;
 
   return (
     <div className="relative">
       {/* Cover */}
       <div className="relative h-64 sm:h-80 lg:h-96 bg-muted overflow-hidden">
-        {trip.coverImage ? (
+        {coverSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={trip.coverImage}
+            src={coverSrc}
             alt={trip.title}
             className="w-full h-full object-cover"
           />
@@ -35,13 +44,12 @@ export function TripDetailHero({ trip }: { trip: TripWithDetails }) {
 
         {/* Back button */}
         <div className="absolute top-4 left-4">
-          <Link href="/discover">
-            <Button variant="secondary" size="sm" className="glass">
-              <ArrowLeft className="h-4 w-4 mr-1.5" />
-              Back
-            </Button>
-          </Link>
+          <Button variant="secondary" size="sm" className="glass" onClick={() => router.back()}>
+            <ArrowLeft className="h-4 w-4 mr-1.5" />
+            Back
+          </Button>
         </div>
+
       </div>
 
       {/* Info bar below hero */}
@@ -59,14 +67,18 @@ export function TripDetailHero({ trip }: { trip: TripWithDetails }) {
             ))}
           </div>
 
-          <h1 className="text-2xl sm:text-3xl font-bold mb-3">{trip.title}</h1>
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <h1 className="text-2xl sm:text-3xl font-bold">{trip.title}</h1>
+            {isOwner && (
+              <Link href={`/trips/${trip.id}/edit`} className="flex-shrink-0 -mt-1">
+                <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-primary">
+                  <Pencil className="h-4 w-4" />
+                </Button>
+              </Link>
+            )}
+          </div>
 
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground mb-4">
-            <div className="flex items-center gap-1.5">
-              <MapPin className="h-4 w-4 text-primary" />
-              <span>{trip.destination}</span>
-            </div>
-
             {trip.startDate && trip.endDate && (
               <div className="flex items-center gap-1.5">
                 <Calendar className="h-4 w-4 text-primary" />

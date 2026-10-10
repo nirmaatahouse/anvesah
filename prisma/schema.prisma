@@ -292,6 +292,7 @@ model User {
   aiConversations AIConversation[]
   subscriptions Subscription[]
   auditLogs     AuditLog[]        @relation("AuditActor")
+  memories      UserMemory[]
 
   @@index([email])
   @@index([username])
@@ -807,6 +808,29 @@ model AIRequest {
   @@index([feature])
   @@index([createdAt])
   @@index([provider])
+}
+
+// ─── USER MEMORIES ────────────────────────────────────────────────────────────
+
+enum MemoryType {
+  IMAGE
+  VIDEO
+}
+
+model UserMemory {
+  id        String     @id @default(cuid())
+  userId    String
+  url       String
+  type      MemoryType @default(IMAGE)
+  caption   String?
+  tripId    String?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
 }
 
 // ─── AUDIT LOG ────────────────────────────────────────────────────────────────

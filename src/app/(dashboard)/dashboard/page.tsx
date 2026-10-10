@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Map, Compass, MessageSquare, Sparkles, Plus, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getUserTrips } from "@/server/trips/service";
+import { prisma } from "@/db/prisma/client";
 import { TripCard } from "@/components/shared/trip-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import type { TripWithMeta } from "@/types";
@@ -17,7 +17,35 @@ export default async function DashboardPage() {
   if (!session?.user) redirect("/login");
 
   const userId = session.user.id ?? "";
-  const myTrips = await getUserTrips(userId);
+  const now = new Date();
+
+  const rawTrips = await prisma.trip.findMany({
+    where: {
+      createdById: userId,
+      tenantId: null,
+      status: { in: ["PUBLISHED", "DRAFT"] },
+      OR: [{ endDate: null }, { endDate: { gte: now } }],
+    },
+    include: {
+      createdBy: {
+        select: { id: true, name: true, image: true, username: true, averageRating: true },
+      },
+      _count: { select: { members: true, reviews: true } },
+    },
+    orderBy: { startDate: "asc" },
+    take: 3,
+  });
+
+  const myTrips = rawTrips.map((t) => ({
+    ...t,
+    priceMin: t.priceMin != null ? Number(t.priceMin) : null,
+    priceMax: t.priceMax != null ? Number(t.priceMax) : null,
+    averageRating: t.averageRating != null ? Number(t.averageRating) : null,
+    createdBy: {
+      ...t.createdBy,
+      averageRating: t.createdBy.averageRating != null ? Number(t.createdBy.averageRating) : null,
+    },
+  })) as unknown as TripWithMeta[];
 
   const firstName = session.user.name?.split(" ")[0] ?? "Traveler";
 
@@ -68,7 +96,7 @@ export default async function DashboardPage() {
       {/* My trips */}
       <div className="mb-8">
         <div className="flex items-center justify-between mb-5">
-          <h2 className="font-semibold text-lg">My Trips</h2>
+          <h2 className="font-semibold text-lg">Active & Upcoming Trips</h2>
           <Button variant="ghost" size="sm" asChild>
             <Link href="/trips/my">View all</Link>
           </Button>
@@ -83,7 +111,7 @@ export default async function DashboardPage() {
           />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {(myTrips as unknown as TripWithMeta[]).slice(0, 3).map((trip) => (
+            {myTrips.slice(0, 3).map((trip) => (
               <TripCard key={trip.id} trip={trip} mode="consumer" />
             ))}
           </div>

@@ -28,8 +28,14 @@ export async function searchTrips(
     ];
   }
 
-  if (params.startDate) {
-    where.startDate = { gte: params.startDate };
+  if (params.startDate || params.endDate) {
+    const filterStart = params.startDate;
+    const filterEnd = params.endDate ?? params.startDate;
+    where.AND = [
+      ...(where.AND ?? []),
+      ...(filterEnd ? [{ startDate: { lte: filterEnd } }] : []),
+      ...(filterStart ? [{ endDate: { gte: filterStart } }] : []),
+    ];
   }
 
   if (params.type) {
@@ -44,12 +50,20 @@ export async function searchTrips(
     where.activities = { hasSome: params.activities };
   }
 
+  const hasDates = params.startDate || params.endDate;
+  const orderBy =
+    params.sortBy === "price"
+      ? [{ priceMin: "asc" as const }, { startDate: "asc" as const }]
+      : hasDates
+        ? [{ duration: "asc" as const }, { startDate: "asc" as const }]
+        : [{ isFeatured: "desc" as const }, { averageRating: "desc" as const }, { createdAt: "desc" as const }];
+
   const [trips, total] = await Promise.all([
     prisma.trip.findMany({
       where,
       skip,
       take: limit,
-      orderBy: [{ isFeatured: "desc" }, { averageRating: "desc" }, { createdAt: "desc" }],
+      orderBy,
       include: {
         createdBy: {
           select: { id: true, name: true, image: true, username: true, averageRating: true },
@@ -124,6 +138,8 @@ export async function createTrip(data: {
       destination: data.destination,
       description: data.description,
       type: data.type ?? "TRIP",
+      status: "PUBLISHED",
+      publishedAt: new Date(),
       tenantId: data.tenantId ?? null,
       createdById: data.createdById,
       startDate: data.startDate,
@@ -177,14 +193,20 @@ export async function incrementTripView(id: string): Promise<void> {
 export async function getUserTrips(
   userId: string,
   tenantId?: string | null
-): Promise<Trip[]> {
+): Promise<TripWithMeta[]> {
   return prisma.trip.findMany({
     where: {
       createdById: userId,
       tenantId: tenantId ?? null,
     },
     orderBy: { createdAt: "desc" },
-  });
+    include: {
+      createdBy: {
+        select: { id: true, name: true, image: true, username: true, averageRating: true },
+      },
+      _count: { select: { members: true, reviews: true } },
+    },
+  }) as Promise<TripWithMeta[]>;
 }
 
 export async function getTenantTrips(

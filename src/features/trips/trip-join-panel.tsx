@@ -8,10 +8,11 @@ import { Separator } from "@/components/ui/separator";
 import { CheckCircle, Clock, Users, Settings, Share2, Sparkles } from "lucide-react";
 import { formatCurrency, formatDateRange } from "@/lib/utils";
 import Link from "next/link";
+import { TripAIChat } from "@/features/trips/trip-ai-chat";
 import type { Trip } from "@prisma/client";
 
 interface Props {
-  trip: Pick<Trip, "id" | "capacity" | "currentParticipants" | "priceMin" | "priceMax" | "currency" | "requiresApproval" | "startDate" | "endDate" | "duration" | "status">;
+  trip: Pick<Trip, "id" | "title" | "destination" | "capacity" | "currentParticipants" | "priceMin" | "priceMax" | "currency" | "requiresApproval" | "startDate" | "endDate" | "duration" | "status">;
   userId: string | null;
   isOwner: boolean;
   memberStatus: "member" | "requested" | "none";
@@ -22,6 +23,7 @@ export function TripJoinPanel({ trip, userId, isOwner, memberStatus: initialStat
   const [status, setStatus] = useState(initialStatus);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showAI, setShowAI] = useState(false);
 
   const spotsLeft = trip.capacity - trip.currentParticipants;
   const isFull = spotsLeft <= 0;
@@ -148,22 +150,44 @@ export function TripJoinPanel({ trip, userId, isOwner, memberStatus: initialStat
         )}
       </div>
 
-      {/* AI assistant card */}
-      <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-        <div className="flex items-center gap-2 mb-2">
-          <Sparkles className="h-4 w-4 text-primary" />
-          <span className="text-sm font-medium">Ask ANVESAH AI</span>
+      {/* AI assistant — inline chat */}
+      {showAI && userId ? (
+        <TripAIChat
+          userId={userId}
+          tripId={trip.id}
+          tripTitle={trip.title}
+          destination={trip.destination}
+          onClose={() => setShowAI(false)}
+        />
+      ) : (
+        <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles className="h-4 w-4 text-primary" />
+            <span className="text-sm font-medium">Ask ANVESAH AI</span>
+          </div>
+          <p className="text-xs text-muted-foreground mb-3">
+            Get details about this trip: what&apos;s included, pricing, who it&apos;s for, and more.
+          </p>
+          {userId ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full border-primary/30 hover:bg-primary/10"
+              onClick={() => setShowAI(true)}
+            >
+              <Sparkles className="h-3.5 w-3.5 mr-1.5 text-primary" />
+              Ask AI about this trip
+            </Button>
+          ) : (
+            <Link href={`/login?callbackUrl=/trips/${trip.id}`}>
+              <Button variant="outline" size="sm" className="w-full border-primary/30 hover:bg-primary/10">
+                <Sparkles className="h-3.5 w-3.5 mr-1.5 text-primary" />
+                Sign in to ask AI
+              </Button>
+            </Link>
+          )}
         </div>
-        <p className="text-xs text-muted-foreground mb-3">
-          Get personalized info about this trip — budget breakdown, best time to go, what to pack.
-        </p>
-        <Link href={`/ai?trip=${trip.id}`}>
-          <Button variant="outline" size="sm" className="w-full border-primary/30 hover:bg-primary/10">
-            <Sparkles className="h-3.5 w-3.5 mr-1.5 text-primary" />
-            Ask AI about this trip
-          </Button>
-        </Link>
-      </div>
+      )}
 
       {/* Share */}
       <Button variant="ghost" size="sm" className="w-full" onClick={handleShare}>

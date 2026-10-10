@@ -2,8 +2,11 @@ import { notFound } from "next/navigation";
 import { auth } from "@/server/auth";
 import { prisma } from "@/db/prisma/client";
 import { ProfileHeader } from "@/features/profile/profile-header";
-import { ProfileTrips } from "@/features/profile/profile-trips";
+import { ProfileTabs } from "@/features/profile/profile-tabs";
 import type { Metadata } from "next";
+import type { TripWithMeta } from "@/types";
+
+export const dynamic = "force-dynamic";
 
 interface Props {
   params: Promise<{ username: string }>;
@@ -32,8 +35,17 @@ export default async function ProfilePage({ params }: Props) {
       username: true,
       bio: true,
       location: true,
+      age: true,
       languages: true,
       travelStyles: true,
+      interests: true,
+      pacePreference: true,
+      accommodationPreference: true,
+      transportPreference: true,
+      budgetMin: true,
+      budgetMax: true,
+      showAge: true,
+      showLocation: true,
       tripsCompleted: true,
       reviewCount: true,
       averageRating: true,
@@ -43,28 +55,106 @@ export default async function ProfilePage({ params }: Props) {
 
   if (!user) notFound();
 
-  const trips = await prisma.trip.findMany({
-    where: {
-      createdById: user.id,
-      status: { in: ["PUBLISHED", "COMPLETED"] },
-      tenantId: null,
-    },
-    include: {
-      createdBy: {
-        select: { id: true, name: true, image: true, username: true, averageRating: true },
-      },
-      _count: { select: { members: true, reviews: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 12,
-  });
-
   const isOwnProfile = session?.user?.id === user.id;
+
+  const [trips, memories, reviews, givenReviews, tripsOrganisedCount, tripsJoinedCount] = await Promise.all([
+    prisma.trip.findMany({
+      where: {
+        createdById: user.id,
+        status: { in: isOwnProfile ? ["PUBLISHED", "COMPLETED", "DRAFT"] : ["PUBLISHED", "COMPLETED"] },
+        tenantId: null,
+      },
+      include: {
+        createdBy: {
+          select: { id: true, name: true, image: true, username: true, averageRating: true },
+        },
+        _count: { select: { members: true, reviews: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 12,
+    }),
+
+    prisma.userMemory.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    }),
+
+    prisma.review.findMany({
+      where: { entityType: "USER", targetUserId: user.id },
+      include: {
+        author: { select: { id: true, name: true, image: true, username: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+
+    isOwnProfile
+      ? prisma.review.findMany({
+          where: { authorId: user.id },
+          include: {
+            trip: { select: { id: true, title: true, destination: true } },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        })
+      : Promise.resolve([]),
+
+    prisma.trip.count({
+      where: { createdById: user.id, tenantId: null },
+    }),
+
+    prisma.tripMember.count({
+      where: { userId: user.id, role: "MEMBER" },
+    }),
+  ]);
+
+  // Serialize Decimals for client boundary
+  const serializedTrips = trips.map((t) => ({
+    ...t,
+    priceMin: t.priceMin != null ? Number(t.priceMin) : null,
+    priceMax: t.priceMax != null ? Number(t.priceMax) : null,
+    averageRating: t.averageRating != null ? Number(t.averageRating) : null,
+    createdBy: {
+      ...t.createdBy,
+      averageRating: t.createdBy.averageRating != null ? Number(t.createdBy.averageRating) : null,
+    },
+  })) as unknown as TripWithMeta[];
+
+  const serializedMemories = memories.map((m) => ({
+    ...m,
+    createdAt: m.createdAt.toISOString(),
+  }));
+
+  const serializedReviews = reviews.map((r) => ({
+    ...r,
+    overallRating: Number(r.overallRating),
+  }));
+
+  const serializedGivenReviews = givenReviews.map((r) => ({
+    ...r,
+    overallRating: Number(r.overallRating),
+  }));
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <ProfileHeader user={user} isOwnProfile={isOwnProfile} />
-      <ProfileTrips trips={trips as Parameters<typeof ProfileTrips>[0]["trips"]} userName={user.name ?? "This user"} />
+      <ProfileHeader
+        user={user}
+        isOwnProfile={isOwnProfile}
+        tripsOrganised={tripsOrganisedCount}
+        tripsJoined={tripsJoinedCount}
+      />
+      <ProfileTabs
+        trips={serializedTrips}
+        userName={user.name ?? "This user"}
+        userId={user.id}
+        isOwnProfile={isOwnProfile}
+        memories={serializedMemories}
+        reviews={serializedReviews}
+        averageRating={user.averageRating != null ? Number(user.averageRating) : null}
+        reviewCount={user.reviewCount}
+        givenReviews={serializedGivenReviews}
+      />
     </div>
   );
 }

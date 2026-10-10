@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { auth } from "@/server/auth";
 import { z } from "zod/v4";
 import {
@@ -11,15 +11,15 @@ import { prisma } from "@/db/prisma/client";
 
 const schema = z.object({
   message: z.string().min(1).max(2000),
-  conversationId: z.string().optional(),
-  tenantId: z.string().optional(),
+  conversationId: z.string().nullish(),
+  tenantId: z.string().nullish(),
   isWhiteLabel: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const userId = session.user.id;
@@ -29,45 +29,39 @@ export async function POST(req: NextRequest) {
     const parsed = schema.safeParse(body);
 
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid input" }, { status: 400 });
+      return Response.json({ error: "Invalid input" }, { status: 400 });
     }
 
     const { message, conversationId: existingConvId, tenantId, isWhiteLabel } = parsed.data;
 
-    // Verify AI is enabled
     const settings = await getAISettings();
     if (!settings.globalEnabled) {
-      return NextResponse.json({
-        success: true,
-        response: "The AI assistant is temporarily unavailable. You can still browse trips normally.",
-        conversationId: null,
-      });
+      return streamText(
+        "The AI assistant is temporarily unavailable. You can still browse trips normally.",
+        null
+      );
     }
 
-    // Tenant isolation: verify user belongs to tenant if specified
     if (tenantId) {
       const membership = await getUserMembership(userId, tenantId);
       if (!membership) {
-        return NextResponse.json({ error: "Access denied" }, { status: 403 });
+        return Response.json({ error: "Access denied" }, { status: 403 });
       }
     }
 
-    // Get or create conversation
-    let conversationId = existingConvId;
+    let conversationId = existingConvId ?? undefined;
     if (!conversationId) {
       conversationId = await getOrCreateAIConversation(userId, tenantId ?? null);
     } else {
-      // Verify conversation belongs to user
       const conv = await prisma.aIConversation.findUnique({
         where: { id: conversationId },
         select: { userId: true },
       });
       if (!conv || conv.userId !== userId) {
-        return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+        return Response.json({ error: "Conversation not found" }, { status: 404 });
       }
     }
 
-    // Get tenant info for white-label context
     let tenantName = "ANVESAH";
     let tenantAIEnabled = true;
 
@@ -93,19 +87,46 @@ export async function POST(req: NextRequest) {
       tenantAIEnabled,
     });
 
-    return NextResponse.json({
-      success: true,
-      response: result.response,
-      conversationId: result.conversationId,
-    });
+    return streamText(result.response, result.conversationId);
   } catch (error) {
     console.error("AI chat error:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: "AI assistant is temporarily unavailable. Please try again.",
-      },
-      { status: 500 }
+    return streamText(
+      "AI assistant is temporarily unavailable. Please try again.",
+      null
     );
   }
+}
+
+function streamText(text: string, conversationId: string | null) {
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (data: object) =>
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
+
+      if (conversationId) {
+        send({ type: "meta", conversationId });
+      }
+
+      // Stream token by token with natural pacing
+      const tokens = text.split(/(\s+)/);
+      for (const token of tokens) {
+        if (token === "") continue;
+        send({ type: "chunk", content: token });
+        await new Promise((r) => setTimeout(r, token.match(/^\s+$/) ? 5 : 18));
+      }
+
+      send({ type: "done" });
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    },
+  });
 }

@@ -1,9 +1,17 @@
+"use client";
+
+import dynamic from "next/dynamic";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Star, CheckCircle, XCircle, MapPin, Package, Users } from "lucide-react";
 import { formatDateRange, initials } from "@/lib/utils";
 import type { Trip, User, TripMember, Review } from "@prisma/client";
+
+const DestinationMap = dynamic(
+  () => import("@/components/shared/destination-map").then((m) => m.DestinationMap),
+  { ssr: false, loading: () => <div className="h-[280px] rounded-xl bg-muted animate-pulse" /> }
+);
 
 type TripWithDetails = Trip & {
   createdBy: Pick<User, "id" | "name" | "image" | "username" | "bio">;
@@ -204,15 +212,9 @@ export function TripDetailContent({ trip, reviews }: Props) {
       <section>
         <h2 className="text-xl font-semibold mb-4">
           <MapPin className="inline h-5 w-5 mr-2 text-primary" />
-          Destination
+          Location
         </h2>
-        <div className="h-48 rounded-xl bg-muted flex items-center justify-center border border-border">
-          <div className="text-center text-muted-foreground">
-            <MapPin className="h-8 w-8 mx-auto mb-2" />
-            <p className="font-medium">{trip.destination}</p>
-            <p className="text-xs mt-1">Map integration coming soon</p>
-          </div>
-        </div>
+        <DestinationMap destination={trip.destination} height="280px" />
       </section>
     </div>
   );

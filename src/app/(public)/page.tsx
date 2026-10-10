@@ -1,12 +1,16 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, MapPin, Calendar, Users, Sparkles, Star, Shield, Compass } from "lucide-react";
+import { ArrowRight, Users, Sparkles, Star, Shield, Compass } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { HeroSearch } from "@/features/trips/hero-search";
 import { APP_CONFIG } from "@/config";
+import { auth } from "@/server/auth";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: `${APP_CONFIG.name} — Find Your People. Take the Trip.`,
+  title: `${APP_CONFIG.name}: Find Your People. Take the Trip.`,
   description: APP_CONFIG.description,
 };
 
@@ -23,7 +27,7 @@ const howItWorks = [
   {
     step: "01",
     title: "Create or find a trip",
-    description: "Post your trip idea with dates, budget, and style — or discover trips going where you want to go.",
+    description: "Post your trip idea with dates, budget, and style. Or discover trips going where you want to go.",
   },
   {
     step: "02",
@@ -44,7 +48,9 @@ const trustSignals = [
   { icon: Sparkles, label: "AI travel assistant" },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const session = await auth();
+  const isLoggedIn = !!session?.user;
   return (
     <div>
       {/* ─── HERO ──────────────────────────────────────────────────── */}
@@ -69,35 +75,7 @@ export default function HomePage() {
             </p>
 
             {/* Search bar */}
-            <div className="glass rounded-2xl p-3 max-w-2xl mx-auto mb-8">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div className="flex items-center gap-2 bg-white/5 rounded-xl px-4 py-3">
-                  <MapPin className="h-4 w-4 text-white/50 flex-shrink-0" />
-                  <input
-                    type="text"
-                    placeholder="Where to?"
-                    className="bg-transparent text-sm text-white placeholder:text-white/40 outline-none w-full"
-                  />
-                </div>
-                <div className="flex items-center gap-2 bg-white/5 rounded-xl px-4 py-3">
-                  <Calendar className="h-4 w-4 text-white/50 flex-shrink-0" />
-                  <input
-                    type="text"
-                    placeholder="When?"
-                    className="bg-transparent text-sm text-white placeholder:text-white/40 outline-none w-full"
-                  />
-                </div>
-                <Button
-                  asChild
-                  className="gradient-brand border-0 rounded-xl h-full text-sm font-semibold"
-                >
-                  <Link href="/discover">
-                    Search Trips
-                    <ArrowRight className="h-4 w-4 ml-1.5" />
-                  </Link>
-                </Button>
-              </div>
-            </div>
+            <HeroSearch />
 
             <div className="flex flex-wrap justify-center gap-3">
               <Button
@@ -203,7 +181,7 @@ export default function HomePage() {
             </h2>
 
             <p className="text-white/70 max-w-lg mx-auto mb-8 text-lg">
-              Describe your ideal trip — dates, budget, interests — and get personalized recommendations instantly.
+              Describe your ideal trip with dates, budget, and interests to get personalized recommendations instantly.
             </p>
 
             <div className="glass rounded-xl max-w-lg mx-auto p-4 mb-6 text-left">
@@ -254,15 +232,33 @@ export default function HomePage() {
           Your next adventure starts here.
         </h2>
         <p className="text-muted-foreground max-w-md mx-auto mb-8">
-          Join thousands of travelers discovering, connecting, and exploring together.
+          {isLoggedIn
+            ? "Discover trips, connect with travelers, and start planning."
+            : "Join thousands of travelers discovering, connecting, and exploring together."}
         </p>
         <div className="flex flex-wrap justify-center gap-3">
-          <Button asChild size="lg" className="gradient-brand text-white border-0">
-            <Link href="/signup">Create an account</Link>
-          </Button>
-          <Button asChild variant="outline" size="lg">
-            <Link href="/discover">Browse trips</Link>
-          </Button>
+          {isLoggedIn ? (
+            <>
+              <Button asChild size="lg" className="gradient-brand text-white border-0">
+                <Link href="/discover">
+                  <Compass className="h-4 w-4 mr-2" />
+                  Discover trips
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="lg">
+                <Link href="/trips/create">Create a trip</Link>
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button asChild size="lg" className="gradient-brand text-white border-0">
+                <Link href="/signup">Create an account</Link>
+              </Button>
+              <Button asChild variant="outline" size="lg">
+                <Link href="/discover">Browse trips</Link>
+              </Button>
+            </>
+          )}
         </div>
       </section>
     </div>

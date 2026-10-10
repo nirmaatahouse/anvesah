@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,8 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
-import { ArrowRight, ArrowLeft, CheckCircle, Loader2 } from "lucide-react";
+import { ArrowRight, ArrowLeft, CheckCircle, ImagePlus, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DestinationAutocomplete } from "@/features/trips/destination-autocomplete";
 
 const TRAVEL_STYLES = ["Adventure", "Relaxed", "Cultural", "Photography", "Food", "Nature", "Backpacking", "Luxury", "Wildlife", "Spiritual"];
 const ACTIVITIES = ["Trekking", "Hiking", "Beach", "Sightseeing", "Food", "Photography", "Camping", "Rafting", "Cycling", "Yoga", "Scuba diving", "Paragliding"];
@@ -35,6 +36,7 @@ interface FormData {
   travelStyles: string[];
   activities: string[];
   requiresApproval: boolean;
+  coverImage: string;
 }
 
 const EMPTY: FormData = {
@@ -50,6 +52,7 @@ const EMPTY: FormData = {
   travelStyles: [],
   activities: [],
   requiresApproval: false,
+  coverImage: "",
 };
 
 export function CreateTripForm({ userId }: { userId: string }) {
@@ -58,9 +61,35 @@ export function CreateTripForm({ userId }: { userId: string }) {
   const [form, setForm] = useState<FormData>(EMPTY);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+
+  const handleCoverUpload = async (file: File) => {
+    setCoverUploading(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/upload/trip-cover", { method: "POST", body: fd });
+    const data = await res.json() as { url?: string; error?: string };
+    if (data.url) set("coverImage", data.url);
+    else setError(data.error ?? "Upload failed");
+    setCoverUploading(false);
+  };
 
   const set = (key: keyof FormData, value: string | boolean | string[]) =>
     setForm((f) => ({ ...f, [key]: value }));
+
+  const setDate = (key: "startDate" | "endDate", value: string) => {
+    setForm((f) => {
+      const updated = { ...f, [key]: value };
+      const start = key === "startDate" ? value : f.startDate;
+      const end = key === "endDate" ? value : f.endDate;
+      if (start && end) {
+        const days = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86400000) + 1;
+        if (days > 0) updated.duration = String(days);
+      }
+      return updated;
+    });
+  };
 
   const toggleList = (key: "travelStyles" | "activities", val: string) => {
     setForm((f) => {
@@ -95,13 +124,14 @@ export function CreateTripForm({ userId }: { userId: string }) {
         capacity: Number(form.capacity) || 10,
         startDate: form.startDate || undefined,
         endDate: form.endDate || undefined,
+        coverImage: form.coverImage || undefined,
       }),
     });
 
     const data = await res.json() as { success: boolean; tripId?: string; error?: string };
 
     if (data.success && data.tripId) {
-      router.push(`/trips/${data.tripId}`);
+      router.replace(`/trips/${data.tripId}`);
     } else {
       setError(data.error ?? "Failed to create trip");
       setLoading(false);
@@ -161,19 +191,18 @@ export function CreateTripForm({ userId }: { userId: string }) {
             </div>
             <div>
               <Label htmlFor="destination">Destination *</Label>
-              <Input
-                id="destination"
-                placeholder="e.g. Vietnam, Ladakh, Rajasthan"
-                value={form.destination}
-                onChange={(e) => set("destination", e.target.value)}
-                className="mt-1.5"
-              />
+              <div className="mt-1.5">
+                <DestinationAutocomplete
+                  value={form.destination}
+                  onChange={(val) => set("destination", val)}
+                />
+              </div>
             </div>
             <div>
               <Label htmlFor="description">Description *</Label>
               <Textarea
                 id="description"
-                placeholder="Tell other travelers what makes this trip special — highlights, vibe, what to expect…"
+                placeholder="Describe the trip vibe, highlights, and a rough itinerary. e.g. Day 1: arrive in Hanoi, Day 2-3: Ha Long Bay cruise, Day 4: street food tour…"
                 value={form.description}
                 onChange={(e) => set("description", e.target.value)}
                 className="mt-1.5 min-h-[120px]"
@@ -182,6 +211,53 @@ export function CreateTripForm({ userId }: { userId: string }) {
               <p className="text-xs text-muted-foreground mt-1">
                 {form.description.length}/1000 · min 20 characters
               </p>
+            </div>
+
+            <div>
+              <Label>Cover image (optional)</Label>
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleCoverUpload(file);
+                  e.target.value = "";
+                }}
+              />
+              {form.coverImage ? (
+                <div className="relative mt-1.5 w-full h-40 rounded-xl overflow-hidden border border-border group">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={form.coverImage}
+                    alt="Cover"
+                    className="w-full h-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => set("coverImage", "")}
+                    className="absolute top-2 right-2 h-7 w-7 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => coverInputRef.current?.click()}
+                  disabled={coverUploading}
+                  className="mt-1.5 w-full flex flex-col items-center justify-center gap-2 border border-dashed border-border rounded-xl h-24 text-muted-foreground hover:border-primary/50 hover:text-primary hover:bg-accent/20 transition-all disabled:opacity-50"
+                >
+                  {coverUploading ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-5 w-5" />
+                  )}
+                  <span className="text-sm">{coverUploading ? "Uploading…" : "Click to upload a cover photo"}</span>
+                  <span className="text-xs">JPEG, PNG or WebP · max 8 MB</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -195,7 +271,7 @@ export function CreateTripForm({ userId }: { userId: string }) {
                   id="startDate"
                   type="date"
                   value={form.startDate}
-                  onChange={(e) => set("startDate", e.target.value)}
+                  onChange={(e) => setDate("startDate", e.target.value)}
                   className="mt-1.5"
                 />
               </div>
@@ -205,7 +281,7 @@ export function CreateTripForm({ userId }: { userId: string }) {
                   id="endDate"
                   type="date"
                   value={form.endDate}
-                  onChange={(e) => set("endDate", e.target.value)}
+                  onChange={(e) => setDate("endDate", e.target.value)}
                   className="mt-1.5"
                 />
               </div>
@@ -222,6 +298,9 @@ export function CreateTripForm({ userId }: { userId: string }) {
                 onChange={(e) => set("duration", e.target.value)}
                 className="mt-1.5 w-32"
               />
+              <p className="text-xs text-muted-foreground mt-1">
+                {form.startDate && form.endDate ? "Auto-calculated from dates. You can adjust." : "Auto-fills when you set both dates."}
+              </p>
             </div>
             <Separator />
             <div>
@@ -309,17 +388,27 @@ export function CreateTripForm({ userId }: { userId: string }) {
         {step === 3 && (
           <div className="space-y-5">
             <div>
-              <Label htmlFor="capacity">Group size (max travelers)</Label>
-              <Input
-                id="capacity"
-                type="number"
-                min={2}
-                max={100}
-                value={form.capacity}
-                onChange={(e) => set("capacity", e.target.value)}
-                className="mt-1.5 w-32"
-              />
-              <p className="text-xs text-muted-foreground mt-1">Recommended: 4–12 people</p>
+              <Label>Group size (max travelers)</Label>
+              <div className="mt-1.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => set("capacity", String(Math.max(2, Number(form.capacity) - 1)))}
+                  disabled={Number(form.capacity) <= 2}
+                  className="h-8 w-8 rounded-lg border border-input flex items-center justify-center text-lg font-medium hover:bg-accent/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  −
+                </button>
+                <span className="w-10 text-center tabular-nums font-medium">{form.capacity}</span>
+                <button
+                  type="button"
+                  onClick={() => set("capacity", String(Math.min(100, Number(form.capacity) + 1)))}
+                  disabled={Number(form.capacity) >= 100}
+                  className="h-8 w-8 rounded-lg border border-input flex items-center justify-center text-lg font-medium hover:bg-accent/50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  +
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">Recommended: 4–12 people · min 2 · max 100</p>
             </div>
             <Separator />
             <div className="flex items-start gap-3">
